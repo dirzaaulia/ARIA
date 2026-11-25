@@ -9,6 +9,7 @@ from aria.application.context.context_engine import ContextEngine
 from aria.application.orchestration.langgraph_engine import LangGraphOrchestrator
 from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.application.quality.quality_gate import QualityGateService
+from aria.application.services.conversation_service import ConversationService
 from aria.application.services.mission_service import MissionService
 from aria.domain.events import DomainEvent
 from aria.infrastructure.acp.antigravity_adapter import AntigravityACPAdapter
@@ -16,6 +17,7 @@ from aria.infrastructure.android.android_toolkit import AndroidAndStackVerifier
 from aria.infrastructure.config.settings import Settings, get_settings
 from aria.infrastructure.git.worktree_manager import GitWorktreeManager
 from aria.infrastructure.llm.zero_cost_router import ZeroCostLLMRouter
+from aria.infrastructure.persistence.conversation_repo import PostgresConversationRepo
 from aria.infrastructure.persistence.database import DatabaseManager
 from aria.infrastructure.persistence.mission_repo import PostgresMissionRepo
 from aria.infrastructure.persistence.pgvector_memory import PgVectorMemoryRepo
@@ -65,6 +67,7 @@ class AppContainer:
         self.settings = settings or get_settings()
         self.db = DatabaseManager(self.settings)
         self.mission_repo = PostgresMissionRepo(self.db.session_factory)
+        self.conversation_repo = PostgresConversationRepo(self.db.session_factory)
         self.approval_repo = PostgresApprovalRepo(self.db.session_factory)
         self.workspace_repo = PostgresWorkspaceRepo(self.db.session_factory)
         self.memory_repo = PgVectorMemoryRepo(self.db.session_factory, self.settings.embed_model_name)
@@ -80,6 +83,7 @@ class AppContainer:
         self.strategy = OrchestrationStrategy(self.llm_router)
         self.quality_gate = QualityGateService(self.verifier, self.worktrees, self.llm_router)
         self.mission_service: MissionService | None = None
+        self.conversation_service: ConversationService | None = None
 
     async def startup(self) -> None:
         checkpointer = await self.db.startup()
@@ -108,6 +112,11 @@ class AppContainer:
             strategy=self.strategy,
             orchestrator=orchestrator,
             event_bus=self.event_bus,
+        )
+        self.conversation_service = ConversationService(
+            convs=self.conversation_repo,
+            missions=self.mission_service,
+            workspaces=self.worktrees,
         )
 
     async def shutdown(self) -> None:

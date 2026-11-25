@@ -80,6 +80,9 @@ class FakeWorkspace:
     def create_worktree(self, mission_id: str, workspace_id: str, repo_root: Path) -> WorktreeSession:
         return WorktreeSession(mission_id, workspace_id, repo_root, repo_root, "aria/test", "HEAD")
 
+    def ensure_worktree(self, key_id: str, workspace_id: str, repo_root: Path) -> WorktreeSession:
+        return WorktreeSession(key_id, workspace_id, repo_root, repo_root, f"aria/{key_id}", "HEAD")
+
     def list_changed_files(self, worktree_path: Path) -> list[WorktreeChangedFile]:
         return []
 
@@ -182,6 +185,7 @@ async def test_langgraph_mission_interrupt_and_resume(tmp_path: Path) -> None:
         "worktree_path": str(tmp_path),
         "objective": "Refactor login screen",
         "mode": "mission",
+        "conversation_history": "",
         "plan_steps": [],
         "context_text": "",
         "agent_output": "",

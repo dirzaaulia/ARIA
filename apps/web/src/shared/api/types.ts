@@ -9,9 +9,43 @@ export interface Workspace {
   exists?: boolean;
 }
 
+export interface Conversation {
+  id: string;
+  workspace_id: string;
+  title: string;
+  worktree_path: string | null;
+  worktree_branch: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationMessage {
+  seq: number;
+  conversation_id: string;
+  mission_id: string | null;
+  role: "user" | "assistant" | string;
+  content: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface HostBrowseResponse {
+  current: string;
+  parent: string;
+  home: string;
+  entries: Array<{ name: string; path: string; is_git_repo: boolean }>;
+}
+
+export interface FileTreeNode {
+  path: string;
+  name: string;
+  is_dir: boolean;
+}
+
 export interface Mission {
   id: string;
   workspace_id: string;
+  conversation_id?: string | null;
   objective: string;
   mode: string;
   status: string;

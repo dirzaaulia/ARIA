@@ -3,10 +3,12 @@
 import asyncio
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from aria.application.orchestration.langgraph_engine import LangGraphOrchestrator, MissionGraphState
+from aria.application.orchestration.graph_state import MissionGraphState
+from aria.application.orchestration.langgraph_engine import LangGraphOrchestrator
 from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.domain.entities import (
     ApprovalRequest,
@@ -42,6 +44,7 @@ class MissionService:
         self._bus = event_bus
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._permission_futures: dict[str, asyncio.Future[bool]] = {}
+        self._completion_hooks: dict[str, Callable[[Mission, dict[str, Any]], Awaitable[None]]] = {}
 
     async def wait_for_tool_permission(self, req: ApprovalRequest) -> bool:
         await self._approvals.create_approval(req)
@@ -64,15 +67,24 @@ class MissionService:
             self._permission_futures.pop(req.id, None)
 
     async def dispatch_mission(
-        self, workspace_id: str, workspace_path: Path, objective: str, requested_mode: ExecutionMode
+        self,
+        workspace_id: str,
+        workspace_path: Path,
+        objective: str,
+        requested_mode: ExecutionMode,
+        conversation_id: str | None = None,
+        worktree_session: WorktreeSession | None = None,
+        conversation_history: str = "",
+        on_complete: Callable[[Mission, dict[str, Any]], Awaitable[None]] | None = None,
     ) -> Mission:
         mission_id = f"msn-{uuid.uuid4().hex[:10]}"
         mode = self._strategy.resolve_mode(objective, requested_mode)
-        wt = self._workspaces.create_worktree(mission_id, workspace_id, workspace_path)
+        wt = worktree_session or self._workspaces.create_worktree(mission_id, workspace_id, workspace_path)
 
         mission = Mission(
             id=mission_id,
             workspace_id=workspace_id,
+            conversation_id=conversation_id,
             objective=objective,
             mode=mode,
             status=MissionStatus.RUNNING,
@@ -81,6 +93,8 @@ class MissionService:
             worktree_branch=wt.branch_name,
         )
         await self._repo.create_mission(mission)
+        if on_complete is not None:
+            self._completion_hooks[mission_id] = on_complete
         await self._bus.publish(
             DomainEvent(
                 mission_id=mission_id,
@@ -88,18 +102,19 @@ class MissionService:
                 payload={"worktree_path": str(wt.worktree_path), "branch": wt.branch_name},
             )
         )
-        task = asyncio.create_task(self._execute_mission(mission))
+        task = asyncio.create_task(self._execute_mission(mission, conversation_history))
         self._tasks[mission_id] = task
         task.add_done_callback(lambda _t: self._tasks.pop(mission_id, None))
         return mission
 
-    async def _execute_mission(self, mission: Mission) -> None:
+    async def _execute_mission(self, mission: Mission, conversation_history: str = "") -> None:
         state: MissionGraphState = {
             "mission_id": mission.id,
             "workspace_id": mission.workspace_id,
             "worktree_path": mission.worktree_path or ".",
             "objective": mission.objective,
             "mode": mission.mode.value,
+            "conversation_history": conversation_history,
             "plan_steps": [],
             "context_text": "",
             "agent_output": "",
@@ -114,11 +129,15 @@ class MissionService:
         except asyncio.CancelledError:
             mission.status = MissionStatus.CANCELLED
             await self._repo.update_mission(mission)
+            self._completion_hooks.pop(mission.id, None)
         except Exception as exc:
             logger.exception("Mission %s failed", mission.id)
             mission.status = MissionStatus.FAILED
             mission.error = str(exc)
             await self._repo.update_mission(mission)
+            hook = self._completion_hooks.pop(mission.id, None)
+            if hook is not None:
+                await hook(mission, {"error": str(exc), "quality_passed": False})
             await self._bus.publish(
                 DomainEvent(mission_id=mission.id, kind=EventKind.MISSION_FAILED, payload={"error": str(exc)})
             )
@@ -134,6 +153,9 @@ class MissionService:
         mission.final_output = str(out.get("agent_output", ""))
         mission.status = MissionStatus.COMPLETED if out.get("approved", True) else MissionStatus.CANCELLED
         await self._repo.update_mission(mission)
+        hook = self._completion_hooks.pop(mission.id, None)
+        if hook is not None:
+            await hook(mission, out)
         await self._bus.publish(
             DomainEvent(
                 mission_id=mission.id,

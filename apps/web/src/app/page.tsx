@@ -7,15 +7,15 @@ import { type ControlTab, useControlStore } from "@/entities/control-plane/store
 import { FleetPanel } from "@/features/agent-fleet/FleetPanel";
 import { ApprovalPanel } from "@/features/approval-center/ApprovalPanel";
 import { ContextObservabilityPanel } from "@/features/context-inspector/ContextObservabilityPanel";
+import { ConversationPanel } from "@/features/conversation-stream/ConversationPanel";
 import { DiffPanel } from "@/features/diff-center/DiffPanel";
-import { ExecutionPanel } from "@/features/execution-graph/ExecutionPanel";
-import { MissionPanel } from "@/features/mission-control/MissionPanel";
+import { WorkspaceSidebar } from "@/features/workspace-sidebar/WorkspaceSidebar";
 import { ariaApi, createEventSocket } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
 
 const TABS: Array<{ id: ControlTab; label: string; icon: typeof Terminal }> = [
-  { id: "stream", label: "Execution & Stream", icon: Terminal },
-  { id: "diff", label: "Diff Center", icon: FileDiff },
+  { id: "stream", label: "Conversation", icon: Terminal },
+  { id: "diff", label: "Code & Diff", icon: FileDiff },
   { id: "approvals", label: "Approvals", icon: ShieldAlert },
   { id: "context", label: "Context & OTel", icon: Activity },
   { id: "fleet", label: "Agent Fleet ($0)", icon: Bot },
@@ -41,6 +41,9 @@ export default function ControlCenterPage() {
         ev.kind === "approval_resolved"
       ) {
         qc.invalidateQueries({ queryKey: ["missions"] });
+        qc.invalidateQueries({ queryKey: ["messages"] });
+        qc.invalidateQueries({ queryKey: ["conversations"] });
+        qc.invalidateQueries({ queryKey: ["diffs"] });
         qc.invalidateQueries({ queryKey: ["approvals"] });
       }
     });
@@ -53,7 +56,7 @@ export default function ControlCenterPage() {
         <div className="flex items-center gap-3">
           <div className="w-2 h-2 rounded-full bg-emerald-400" />
           <span className="text-xs font-bold tracking-widest uppercase">A.R.I.A.</span>
-          <span className="text-[11px] font-mono text-zinc-500">Control Plane v2 · $0 Local-First</span>
+          <span className="text-[11px] font-mono text-zinc-500">Workspace Control Plane · $0</span>
         </div>
 
         <nav className="flex items-center gap-1">
@@ -83,9 +86,9 @@ export default function ControlCenterPage() {
       </header>
 
       <main className="flex-1 flex overflow-hidden">
-        <MissionPanel />
+        <WorkspaceSidebar />
         <section className="flex-1 overflow-hidden bg-[#050505]">
-          {activeTab === "stream" && <ExecutionPanel />}
+          {activeTab === "stream" && <ConversationPanel />}
           {activeTab === "diff" && <DiffPanel />}
           {activeTab === "approvals" && <ApprovalPanel />}
           {activeTab === "context" && <ContextObservabilityPanel />}

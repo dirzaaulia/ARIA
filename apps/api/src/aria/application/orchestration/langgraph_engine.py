@@ -3,7 +3,7 @@
 import logging
 import time
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -11,6 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from aria.application.context.context_engine import ContextEngine
+from aria.application.orchestration.graph_state import MissionGraphState
 from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.application.quality.quality_gate import QualityGateService
 from aria.domain.entities import AgentRole, ApprovalRequest, ApprovalStatus, ExecutionMode
@@ -26,21 +27,6 @@ from aria.domain.ports import (
 )
 
 logger = logging.getLogger("aria.langgraph")
-
-
-class MissionGraphState(TypedDict):
-    mission_id: str
-    workspace_id: str
-    worktree_path: str
-    objective: str
-    mode: str
-    plan_steps: list[str]
-    context_text: str
-    agent_output: str
-    files_modified: list[str]
-    quality_passed: bool
-    quality_summary: str
-    approved: bool
 
 
 def _route_after_approval(state: MissionGraphState) -> str:
@@ -186,7 +172,12 @@ class LangGraphOrchestrator:
             )
         )
         steps_txt = "\n".join(f"- {s}" for s in state["plan_steps"])
-        prompt = f"Objective: {state['objective']}\n\nPlan:\n{steps_txt}\n\nContext:\n{state['context_text']}"
+        hist = state.get("conversation_history", "").strip()
+        hist_block = f"\n\nPrior Conversation Turns:\n{hist}" if hist else ""
+        prompt = (
+            f"Objective: {state['objective']}\n\nPlan:\n{steps_txt}"
+            f"{hist_block}\n\nContext:\n{state['context_text']}"
+        )
         caps = await self._agent.discover()
         if caps.available:
             sid = await self._agent.start_session(Path(state["worktree_path"]), role)

@@ -14,6 +14,7 @@ def _to_mission(row: MissionModel) -> Mission:
     return Mission(
         id=row.id,
         workspace_id=row.workspace_id,
+        conversation_id=row.conversation_id,
         objective=row.objective,
         mode=ExecutionMode(row.mode),
         status=MissionStatus(row.status),
@@ -37,6 +38,7 @@ class PostgresMissionRepo:
             row = MissionModel(
                 id=mission.id,
                 workspace_id=mission.workspace_id,
+                conversation_id=mission.conversation_id,
                 objective=mission.objective,
                 mode=mission.mode.value,
                 status=mission.status.value,

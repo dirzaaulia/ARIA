@@ -18,6 +18,32 @@ class RegisterWorkspaceRequest(BaseModel):
     default_branch: str = "main"
 
 
+class CloneWorkspaceRequest(BaseModel):
+    repo_url: str = Field(..., min_length=6)
+    target_parent: str = Field(..., min_length=1)
+    folder_name: str = ""
+    username: str = ""
+    token: str = ""
+
+
+class FileWriteRequest(BaseModel):
+    file_path: str = Field(..., min_length=1)
+    content: str = ""
+
+
+class CreateConversationRequest(BaseModel):
+    title: str = "New Thread"
+
+
+class RenameConversationRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+
+
+class SendTurnRequest(BaseModel):
+    prompt: str = Field(..., min_length=1)
+    mode: Literal["auto", "direct", "team", "mission"] = "auto"
+
+
 class ApprovalDecisionRequest(BaseModel):
     approved: bool
     note: str = ""

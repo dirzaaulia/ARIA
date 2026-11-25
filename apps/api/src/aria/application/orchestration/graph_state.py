@@ -1,0 +1,19 @@
+"""Typed LangGraph state schema for A.R.I.A. mission workflows."""
+
+from typing import TypedDict
+
+
+class MissionGraphState(TypedDict):
+    mission_id: str
+    workspace_id: str
+    worktree_path: str
+    objective: str
+    mode: str
+    conversation_history: str
+    plan_steps: list[str]
+    context_text: str
+    agent_output: str
+    files_modified: list[str]
+    quality_passed: bool
+    quality_summary: str
+    approved: bool

@@ -73,6 +73,21 @@ class GitWorktreeManager:
             base_commit=base_commit,
         )
 
+    def ensure_worktree(self, key_id: str, workspace_id: str, repo_root: Path) -> WorktreeSession:
+        resolved = repo_root.resolve()
+        wt_path = resolved / self._folder_name / key_id
+        branch = f"aria/{key_id}"
+        if wt_path.exists() and (wt_path / ".git").exists():
+            return WorktreeSession(
+                mission_id=key_id,
+                workspace_id=workspace_id,
+                repo_root=resolved,
+                worktree_path=wt_path,
+                branch_name=branch,
+                base_commit="HEAD",
+            )
+        return self.create_worktree(key_id, workspace_id, resolved)
+
     def _ensure_gitignored(self, repo_root: Path) -> None:
         gi = repo_root / ".gitignore"
         entry = f"{self._folder_name}/"

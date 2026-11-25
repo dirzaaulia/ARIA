@@ -157,6 +157,9 @@ class DatabaseManager:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(Base.metadata.create_all)
             await conn.execute(
+                text("ALTER TABLE missions ADD COLUMN IF NOT EXISTS conversation_id VARCHAR(64)")
+            )
+            await conn.execute(
                 text(
                     "CREATE INDEX IF NOT EXISTS ix_memories_fts ON memories "
                     "USING GIN (to_tsvector('english', title || ' ' || content))"

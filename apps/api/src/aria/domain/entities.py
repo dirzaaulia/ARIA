@@ -135,12 +135,50 @@ class MemoryEntry:
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
+@dataclass(frozen=True)
+class HostDirEntry:
+    name: str
+    path: str
+    is_git_repo: bool = False
+
+
+@dataclass(frozen=True)
+class FileTreeNode:
+    path: str
+    name: str
+    is_dir: bool
+
+
+@dataclass
+class Conversation:
+    id: str
+    workspace_id: str
+    title: str
+    worktree_path: str | None = None
+    worktree_branch: str | None = None
+    acp_session_id: str | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass(frozen=True)
+class ConversationMessage:
+    seq: int
+    conversation_id: str
+    role: str
+    content: str
+    mission_id: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
 @dataclass
 class Mission:
     id: str
     workspace_id: str
     objective: str
     mode: ExecutionMode
+    conversation_id: str | None = None
     status: MissionStatus = MissionStatus.PENDING
     plan_steps: list[str] = field(default_factory=list)
     active_roles: list[AgentRole] = field(default_factory=list)

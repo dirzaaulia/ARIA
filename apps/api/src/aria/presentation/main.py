@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from aria.infrastructure.config.settings import Settings, get_settings
 from aria.presentation.container import AppContainer
-from aria.presentation.routers import missions, ops, workspaces
+from aria.presentation.routers import conversations, missions, ops, workspaces
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -41,6 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.include_router(missions.router)
+    app.include_router(conversations.router)
     app.include_router(workspaces.router)
     app.include_router(ops.router)
 
