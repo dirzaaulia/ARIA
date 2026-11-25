@@ -1,0 +1,120 @@
+"""Dependency container & hybrid Postgres+WebSocket EventBus."""
+
+from dataclasses import asdict
+from typing import Any
+
+from fastapi import WebSocket
+
+from aria.application.context.context_engine import ContextEngine
+from aria.application.orchestration.langgraph_engine import LangGraphOrchestrator
+from aria.application.orchestration.strategies import OrchestrationStrategy
+from aria.application.quality.quality_gate import QualityGateService
+from aria.application.services.mission_service import MissionService
+from aria.domain.events import DomainEvent
+from aria.infrastructure.acp.antigravity_adapter import AntigravityACPAdapter
+from aria.infrastructure.android.android_toolkit import AndroidAndStackVerifier
+from aria.infrastructure.config.settings import Settings, get_settings
+from aria.infrastructure.git.worktree_manager import GitWorktreeManager
+from aria.infrastructure.llm.zero_cost_router import ZeroCostLLMRouter
+from aria.infrastructure.persistence.database import DatabaseManager
+from aria.infrastructure.persistence.mission_repo import PostgresMissionRepo
+from aria.infrastructure.persistence.pgvector_memory import PgVectorMemoryRepo
+from aria.infrastructure.persistence.workspace_repo import (
+    PostgresApprovalRepo,
+    PostgresWorkspaceRepo,
+)
+from aria.infrastructure.telemetry.otel_postgres import OTelPostgresRecorder
+
+
+class LiveEventBus:
+    """Persists domain events to Postgres and pushes live JSON payloads over WebSockets."""
+
+    def __init__(self, mission_repo: PostgresMissionRepo) -> None:
+        self._repo = mission_repo
+        self._clients: set[WebSocket] = set()
+
+    def connect(self, ws: WebSocket) -> None:
+        self._clients.add(ws)
+
+    def disconnect(self, ws: WebSocket) -> None:
+        self._clients.discard(ws)
+
+    async def publish(self, event: DomainEvent) -> None:
+        await self._repo.append_event(event)
+        msg: dict[str, Any] = {
+            "mission_id": event.mission_id,
+            "kind": event.kind.value,
+            "agent_role": event.agent_role,
+            "payload": event.payload,
+            "timestamp": event.timestamp.isoformat(),
+        }
+        dead: list[WebSocket] = []
+        for ws in list(self._clients):
+            try:
+                await ws.send_json(msg)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self._clients.discard(ws)
+
+
+class AppContainer:
+    """Wires Clean Architecture dependencies for FastAPI lifespan."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
+        self.db = DatabaseManager(self.settings)
+        self.mission_repo = PostgresMissionRepo(self.db.session_factory)
+        self.approval_repo = PostgresApprovalRepo(self.db.session_factory)
+        self.workspace_repo = PostgresWorkspaceRepo(self.db.session_factory)
+        self.memory_repo = PgVectorMemoryRepo(self.db.session_factory, self.settings.embed_model_name)
+        self.telemetry = OTelPostgresRecorder(self.db.session_factory)
+        self.event_bus = LiveEventBus(self.mission_repo)
+
+        self.acp_gateway = AntigravityACPAdapter(self.settings)
+        self.llm_router = ZeroCostLLMRouter(self.settings)
+        self.verifier = AndroidAndStackVerifier()
+        self.worktrees = GitWorktreeManager(self.settings.worktree_folder_name)
+
+        self.context_engine = ContextEngine(self.memory_repo)
+        self.strategy = OrchestrationStrategy(self.llm_router)
+        self.quality_gate = QualityGateService(self.verifier, self.worktrees, self.llm_router)
+        self.mission_service: MissionService | None = None
+
+    async def startup(self) -> None:
+        checkpointer = await self.db.startup()
+
+        async def _wait_perm(req: Any) -> bool:
+            assert self.mission_service is not None
+            return await self.mission_service.wait_for_tool_permission(req)
+
+        orchestrator = LangGraphOrchestrator(
+            checkpointer=checkpointer,
+            context_engine=self.context_engine,
+            strategy=self.strategy,
+            agent_gateway=self.acp_gateway,
+            llm_router=self.llm_router,
+            quality_gate=self.quality_gate,
+            approvals=self.approval_repo,
+            event_bus=self.event_bus,
+            telemetry=self.telemetry,
+            memory=self.memory_repo,
+            permission_waiter=_wait_perm,
+        )
+        self.mission_service = MissionService(
+            repo=self.mission_repo,
+            approvals=self.approval_repo,
+            workspaces=self.worktrees,
+            strategy=self.strategy,
+            orchestrator=orchestrator,
+            event_bus=self.event_bus,
+        )
+
+    async def shutdown(self) -> None:
+        if self.mission_service is not None:
+            await self.mission_service.shutdown()
+        await self.db.shutdown()
+
+
+def serialize_dataclass(obj: Any) -> dict[str, Any]:
+    return asdict(obj)

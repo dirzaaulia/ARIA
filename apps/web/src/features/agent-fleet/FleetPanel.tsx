@@ -1,0 +1,79 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Bot, Cpu, Smartphone } from "lucide-react";
+import { ariaApi } from "@/shared/api/client";
+import { cn } from "@/shared/lib/utils";
+
+export function FleetPanel() {
+  const { data: fleet } = useQuery({
+    queryKey: ["fleet"],
+    queryFn: ariaApi.getFleet,
+    refetchInterval: 15000,
+  });
+
+  if (!fleet) return <div className="p-6 text-xs text-zinc-500">Probing agent fleet...</div>;
+
+  return (
+    <div className="h-full overflow-y-auto p-4 space-y-4">
+      <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+          <Bot className="w-3.5 h-3.5" /> ACP Coding Agents (Protocol-First)
+        </h3>
+        {fleet.acp_agents.map((ag) => (
+          <div key={ag.agent_id} className="p-3 rounded bg-black border border-zinc-900 space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-white">{ag.display_name}</span>
+              <span
+                className={cn(
+                  "px-2 py-0.5 rounded font-mono text-[10px]",
+                  ag.available ? "bg-emerald-950 text-emerald-300" : "bg-rose-950 text-rose-300"
+                )}
+              >
+                {ag.available ? ag.protocol : "UNAVAILABLE"}
+              </span>
+            </div>
+            <div className="text-[11px] font-mono text-zinc-500">{ag.notes}</div>
+            <div className="flex flex-wrap gap-1 pt-1">
+              {ag.roles.map((r) => (
+                <span key={r} className="px-1.5 py-0.5 rounded bg-zinc-900 text-[10px] font-mono text-zinc-300">
+                  {r}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2.5">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+          <Cpu className="w-3.5 h-3.5" /> $0 Tier REST LLM Router (Orchestrator & Review)
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          {fleet.llm_providers.map((p) => (
+            <div key={p.id} className="p-3 rounded bg-black border border-zinc-900 space-y-1 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-zinc-200">{p.name}</span>
+                <span className="font-mono text-[10px] text-emerald-400">{p.cost}</span>
+              </div>
+              <div className="font-mono text-[11px] text-zinc-400">{p.model}</div>
+              <div className={cn("text-[10px] font-mono", p.configured ? "text-emerald-400" : "text-zinc-600")}>
+                {p.configured ? "API Key Configured" : "Not Configured"}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+          <Smartphone className="w-3.5 h-3.5" /> Android Studio Official CLI Toolchain
+        </h3>
+        <div className="p-3 rounded bg-black border border-zinc-900 text-xs font-mono text-zinc-300">
+          Status: {fleet.toolchains.android_cli.available ? "READY" : "NOT INSTALLED"}{" "}
+          {fleet.toolchains.android_cli.binary && `(${fleet.toolchains.android_cli.binary})`}
+        </div>
+      </section>
+    </div>
+  );
+}

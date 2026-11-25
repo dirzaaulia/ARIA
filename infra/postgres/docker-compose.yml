@@ -1,0 +1,23 @@
+services:
+  aria-postgres:
+    image: pgvector/pgvector:pg17
+    container_name: aria-pgvector
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aria}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aria_dev_pgvector_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-aria}
+    ports:
+      - "${BIND_HOST:-100.82.171.21}:5433:5432"
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - aria_pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aria} -d ${POSTGRES_DB:-aria}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  aria_pgdata:

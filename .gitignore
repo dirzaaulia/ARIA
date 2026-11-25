@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+
+# Next.js / Node
+node_modules/
+apps/web/.next/
+apps/web/out/
+
+# A.R.I.A. runtime
+.aria-worktrees/
+.env
+apps/api/.env
+apps/web/.env.local
+*.db
+*.log

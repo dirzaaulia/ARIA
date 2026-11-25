@@ -1,0 +1,80 @@
+"""Approvals, Agent Fleet, and OpenTelemetry Observability Routers."""
+
+from dataclasses import asdict
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+
+from aria.presentation.container import AppContainer
+from aria.presentation.schemas import ApprovalDecisionRequest
+
+router = APIRouter(prefix="/api", tags=["Control Plane Ops"])
+
+
+def _container(req: Request) -> AppContainer:
+    return req.app.state.container
+
+
+@router.get("/approvals")
+async def list_pending_approvals(request: Request, mission_id: str | None = None) -> list[dict[str, Any]]:
+    c = _container(request)
+    items = await c.approval_repo.list_pending(mission_id=mission_id)
+    return [
+        {
+            "id": a.id,
+            "mission_id": a.mission_id,
+            "action_type": a.action_type,
+            "title": a.title,
+            "details": a.details,
+            "risk_level": a.risk_level,
+            "status": a.status.value,
+            "created_at": a.created_at.isoformat(),
+        }
+        for a in items
+    ]
+
+
+@router.post("/approvals/{approval_id}/resolve")
+async def resolve_approval(
+    approval_id: str, body: ApprovalDecisionRequest, request: Request
+) -> dict[str, Any]:
+    c = _container(request)
+    assert c.mission_service is not None
+    res = await c.mission_service.resolve_approval(approval_id, body.approved, body.note)
+    if res is None:
+        raise HTTPException(status_code=404, detail="Approval request not found")
+    return {"id": res.id, "status": res.status.value, "mission_id": res.mission_id}
+
+
+@router.get("/agents/fleet")
+async def get_agent_fleet(request: Request) -> dict[str, Any]:
+    c = _container(request)
+    acp_caps = await c.acp_gateway.discover()
+    android_info = await c.verifier.android_status()
+    return {
+        "acp_agents": [asdict(acp_caps)],
+        "llm_providers": c.llm_router.provider_status(),
+        "toolchains": {"android_cli": android_info},
+    }
+
+
+@router.get("/observability/spans")
+async def get_otel_spans(
+    request: Request, mission_id: str | None = None, limit: int = 50
+) -> list[dict[str, Any]]:
+    c = _container(request)
+    return await c.telemetry.list_spans(mission_id=mission_id, limit=limit)
+
+
+@router.websocket("/ws/events")
+async def websocket_events(websocket: WebSocket) -> None:
+    await websocket.accept()
+    c: AppContainer = websocket.app.state.container
+    c.event_bus.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        c.event_bus.disconnect(websocket)
+    except Exception:
+        c.event_bus.disconnect(websocket)

@@ -1,0 +1,139 @@
+"""Git Worktree Manager implementing isolated per-mission coding workspaces."""
+
+import logging
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from aria.domain.entities import FileDiffPair, WorktreeChangedFile, WorktreeSession
+
+logger = logging.getLogger("aria.git_worktree")
+
+
+def _run_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, check=False)
+
+
+class GitWorktreeManager:
+    """Implements WorkspacePort using Git worktrees inside <repo>/.aria-worktrees/<mission_id>."""
+
+    def __init__(self, folder_name: str = ".aria-worktrees") -> None:
+        self._folder_name = folder_name
+
+    def is_git_repo(self, repo_root: Path) -> bool:
+        return (repo_root / ".git").exists()
+
+    def create_worktree(self, mission_id: str, workspace_id: str, repo_root: Path) -> WorktreeSession:
+        resolved = repo_root.resolve()
+        if not self.is_git_repo(resolved):
+            return WorktreeSession(
+                mission_id=mission_id,
+                workspace_id=workspace_id,
+                repo_root=resolved,
+                worktree_path=resolved,
+                branch_name="HEAD",
+                base_commit="no-git",
+            )
+
+        base_res = _run_git(resolved, "rev-parse", "HEAD")
+        base_commit = base_res.stdout.strip() or "HEAD"
+        if base_res.returncode != 0:
+            # Repo has git initialized but zero commits yet; work safely in-place
+            return WorktreeSession(
+                mission_id=mission_id,
+                workspace_id=workspace_id,
+                repo_root=resolved,
+                worktree_path=resolved,
+                branch_name="HEAD",
+                base_commit="unborn",
+            )
+
+        wt_root = resolved / self._folder_name
+        wt_root.mkdir(parents=True, exist_ok=True)
+        self._ensure_gitignored(resolved)
+
+        wt_path = wt_root / mission_id
+        branch = f"aria/{mission_id}"
+        if wt_path.exists():
+            _run_git(resolved, "worktree", "remove", "--force", str(wt_path))
+        _run_git(resolved, "branch", "-D", branch)
+
+        add_res = _run_git(resolved, "worktree", "add", "-b", branch, str(wt_path), "HEAD")
+        if add_res.returncode != 0:
+            raise RuntimeError(f"Failed to create git worktree: {add_res.stderr.strip()}")
+
+        return WorktreeSession(
+            mission_id=mission_id,
+            workspace_id=workspace_id,
+            repo_root=resolved,
+            worktree_path=wt_path,
+            branch_name=branch,
+            base_commit=base_commit,
+        )
+
+    def _ensure_gitignored(self, repo_root: Path) -> None:
+        gi = repo_root / ".gitignore"
+        entry = f"{self._folder_name}/"
+        if gi.exists():
+            content = gi.read_text(encoding="utf-8", errors="ignore")
+            if entry in content:
+                return
+            gi.write_text(content.rstrip() + f"\n{entry}\n", encoding="utf-8")
+
+    def list_changed_files(self, worktree_path: Path) -> list[WorktreeChangedFile]:
+        if not worktree_path.exists() or not (worktree_path / ".git").exists():
+            return []
+        res = _run_git(worktree_path, "status", "--porcelain")
+        if res.returncode != 0:
+            return []
+        status_map = {"M": "modified", "A": "added", "D": "deleted", "R": "renamed", "??": "untracked"}
+        files: list[WorktreeChangedFile] = []
+        for line in res.stdout.splitlines():
+            m = re.match(r"^([MADRCU?!]{1,2})\s+(.+)$", line.lstrip())
+            if not m:
+                continue
+            sc, path_str = m.group(1), m.group(2).strip().strip('"')
+            if " -> " in path_str:
+                path_str = path_str.split(" -> ")[-1].strip('"')
+            files.append(WorktreeChangedFile(path=path_str, status=status_map.get(sc, sc)))
+        return files
+
+    def get_diff_pair(self, worktree_path: Path, file_path: str) -> FileDiffPair:
+        head_res = _run_git(worktree_path, "show", f"HEAD:{file_path}")
+        original = head_res.stdout if head_res.returncode == 0 else ""
+        target = (worktree_path / file_path).resolve()
+        modified = target.read_text(encoding="utf-8", errors="ignore") if target.is_file() else ""
+        return FileDiffPair(file_path=file_path, original=original, modified=modified)
+
+    def merge_worktree(self, session: WorktreeSession, commit_message: str) -> dict[str, Any]:
+        if session.worktree_path == session.repo_root:
+            return {"merged": True, "note": "In-place repository without base commits"}
+        wt = session.worktree_path
+        _run_git(wt, "add", "-A")
+        st = _run_git(wt, "status", "--porcelain")
+        if not st.stdout.strip():
+            self.discard_worktree(session)
+            return {"merged": False, "note": "No changes in worktree to merge"}
+
+        cm = _run_git(wt, "commit", "-m", commit_message)
+        if cm.returncode != 0:
+            return {"merged": False, "error": cm.stderr.strip() or cm.stdout.strip()}
+
+        mg = _run_git(session.repo_root, "merge", "--no-ff", session.branch_name, "-m", commit_message)
+        if mg.returncode != 0:
+            _run_git(session.repo_root, "merge", "--abort")
+            return {"merged": False, "error": mg.stderr.strip() or mg.stdout.strip()}
+
+        self.discard_worktree(session)
+        return {"merged": True, "branch": session.branch_name}
+
+    def discard_worktree(self, session: WorktreeSession) -> None:
+        if session.worktree_path == session.repo_root:
+            return
+        _run_git(session.repo_root, "worktree", "remove", "--force", str(session.worktree_path))
+        if session.worktree_path.exists():
+            shutil.rmtree(session.worktree_path, ignore_errors=True)
+        if session.branch_name.startswith("aria/"):
+            _run_git(session.repo_root, "branch", "-D", session.branch_name)
