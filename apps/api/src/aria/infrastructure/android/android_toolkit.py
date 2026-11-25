@@ -42,6 +42,11 @@ class AndroidAndStackVerifier:
 
     async def android_status(self) -> dict[str, Any]:
         exe = shutil.which("android")
+        if not exe and not IS_WIN:
+            for c in (Path.home() / ".local" / "bin" / "android", Path("/opt/homebrew/bin/android")):
+                if c.exists():
+                    exe = str(c)
+                    break
         if not exe:
             return {"available": False, "details": "android CLI not installed"}
         code, out = await _run_cmd(Path.cwd(), exe, "--version", timeout=10.0)
@@ -56,7 +61,10 @@ class AndroidAndStackVerifier:
         if stack == "android-kmp":
             gradlew = worktree_path / ("gradlew.bat" if IS_WIN else "gradlew")
             if gradlew.exists():
-                cmd = [str(gradlew), ":composeApp:compileKotlinMetadata", "--no-daemon"]
+                if IS_WIN:
+                    cmd = [str(gradlew), ":composeApp:compileKotlinMetadata", "--no-daemon"]
+                else:
+                    cmd = ["sh", str(gradlew), ":composeApp:compileKotlinMetadata", "--no-daemon"]
                 code, out = await _run_cmd(worktree_path, *cmd, timeout=180.0)
                 checks_run.append("gradle-compile")
                 outputs.append(out[-1200:])
