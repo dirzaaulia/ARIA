@@ -1,5 +1,6 @@
 """Mission Control API Router: dispatch, history, replay, worktree merge/discard."""
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ async def list_missions(request: Request, limit: int = 30) -> list[dict[str, Any
         {
             "id": m.id,
             "workspace_id": m.workspace_id,
+            "conversation_id": m.conversation_id,
             "objective": m.objective,
             "mode": m.mode.value,
             "status": m.status.value,
@@ -90,11 +92,14 @@ async def get_mission_diffs(
     if m is None or not m.worktree_path:
         raise HTTPException(status_code=404, detail="Mission worktree not found")
     wt = Path(m.worktree_path)
-    changed = c.worktrees.list_changed_files(wt)
+    changed = await asyncio.to_thread(c.worktrees.list_changed_files, wt)
     pair = None
     target = file_path or (changed[0].path if changed else None)
     if target:
-        dp = c.worktrees.get_diff_pair(wt, target)
+        try:
+            dp = await asyncio.to_thread(c.worktrees.get_diff_pair, wt, target)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         pair = {"file_path": dp.file_path, "original": dp.original, "modified": dp.modified}
     return {"files": [{"path": f.path, "status": f.status} for f in changed], "active_diff": pair}
 
@@ -112,7 +117,7 @@ async def merge_mission_worktree(
         raise HTTPException(status_code=404, detail="Workspace not found")
     assert c.mission_service is not None
     sess = c.mission_service.build_worktree_session(m, Path(ws["path"]))
-    return c.worktrees.merge_worktree(sess, body.commit_message)
+    return await asyncio.to_thread(c.worktrees.merge_worktree, sess, body.commit_message)
 
 
 @router.post("/{mission_id}/discard")
@@ -126,5 +131,15 @@ async def discard_mission_worktree(mission_id: str, request: Request) -> dict[st
         raise HTTPException(status_code=404, detail="Workspace not found")
     assert c.mission_service is not None
     sess = c.mission_service.build_worktree_session(m, Path(ws["path"]))
-    c.worktrees.discard_worktree(sess)
+    await asyncio.to_thread(c.worktrees.discard_worktree, sess)
     return {"discarded": True, "mission_id": mission_id}
+
+
+@router.post("/{mission_id}/cancel")
+async def cancel_mission(mission_id: str, request: Request) -> dict[str, Any]:
+    c = _container(request)
+    assert c.mission_service is not None
+    m = await c.mission_service.cancel_mission(mission_id)
+    if m is None:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    return {"id": m.id, "status": m.status.value}

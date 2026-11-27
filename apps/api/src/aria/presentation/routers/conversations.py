@@ -1,5 +1,6 @@
 """Workspace-scoped Multi-Conversation API Router."""
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -132,11 +133,14 @@ async def get_conversation_diffs(
     wt = Path(conv.worktree_path) if conv.worktree_path else None
     if wt is None or not wt.exists():
         return {"files": [], "active_diff": None}
-    changed = c.worktrees.list_changed_files(wt)
+    changed = await asyncio.to_thread(c.worktrees.list_changed_files, wt)
     target = file_path or (changed[0].path if changed else None)
     pair = None
     if target:
-        dp = c.worktrees.get_diff_pair(wt, target)
+        try:
+            dp = await asyncio.to_thread(c.worktrees.get_diff_pair, wt, target)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         pair = {"file_path": dp.file_path, "original": dp.original, "modified": dp.modified}
     return {"files": [{"path": f.path, "status": f.status} for f in changed], "active_diff": pair}
 
@@ -154,7 +158,7 @@ async def merge_conversation_worktree(
         raise HTTPException(status_code=404, detail="Workspace not found")
     assert c.conversation_service is not None
     sess = c.conversation_service.get_worktree_session(conv, Path(ws["path"]))
-    res = c.worktrees.merge_worktree(sess, body.commit_message)
+    res = await asyncio.to_thread(c.worktrees.merge_worktree, sess, body.commit_message)
     if res.get("merged"):
         conv.worktree_path = None
         conv.worktree_branch = None
@@ -172,7 +176,8 @@ async def discard_conversation_worktree(conversation_id: str, request: Request) 
     if ws is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
     assert c.conversation_service is not None
-    c.worktrees.discard_worktree(c.conversation_service.get_worktree_session(conv, Path(ws["path"])))
+    sess = c.conversation_service.get_worktree_session(conv, Path(ws["path"]))
+    await asyncio.to_thread(c.worktrees.discard_worktree, sess)
     conv.worktree_path = None
     conv.worktree_branch = None
     await c.conversation_repo.update_conversation(conv)

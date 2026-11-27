@@ -116,9 +116,12 @@ class GitWorktreeManager:
         return files
 
     def get_diff_pair(self, worktree_path: Path, file_path: str) -> FileDiffPair:
-        head_res = _run_git(worktree_path, "show", f"HEAD:{file_path}")
+        resolved_root = worktree_path.resolve()
+        target = (resolved_root / file_path).resolve()
+        if not target.is_relative_to(resolved_root):
+            raise PermissionError("Path traversal outside worktree is forbidden")
+        head_res = _run_git(resolved_root, "show", f"HEAD:{file_path}")
         original = head_res.stdout if head_res.returncode == 0 else ""
-        target = (worktree_path / file_path).resolve()
         modified = target.read_text(encoding="utf-8", errors="ignore") if target.is_file() else ""
         return FileDiffPair(file_path=file_path, original=original, modified=modified)
 

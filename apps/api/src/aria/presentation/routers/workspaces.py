@@ -1,5 +1,7 @@
 """Workspaces, Host Folder Browser, File Explorer, Diff Center, and Hybrid Memory Router."""
 
+import asyncio
+import re
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +11,8 @@ from aria.infrastructure.git import workspace_fs
 from aria.presentation.container import AppContainer
 from aria.presentation.schemas import (
     CloneWorkspaceRequest,
+    FileCreateRequest,
+    FileRenameRequest,
     FileWriteRequest,
     RegisterWorkspaceRequest,
     SaveMemoryRequest,
@@ -19,6 +23,21 @@ router = APIRouter(prefix="/api/workspaces", tags=["Workspaces"])
 
 def _container(req: Request) -> AppContainer:
     return req.app.state.container
+
+
+def _slugify_ws_id(raw: str) -> str:
+    return re.sub(r"[^a-z0-9-]+", "-", raw.lower()).strip("-") or "workspace"
+
+
+async def _resolve_base_path(c: AppContainer, workspace_id: str, conversation_id: str | None) -> Path:
+    if conversation_id:
+        conv = await c.conversation_repo.get_conversation(conversation_id)
+        if conv and conv.worktree_path and Path(conv.worktree_path).exists():
+            return Path(conv.worktree_path)
+    ws = await c.workspace_repo.get(workspace_id)
+    if ws is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return Path(ws["path"])
 
 
 @router.get("")
@@ -34,7 +53,7 @@ async def list_workspaces(request: Request) -> list[dict[str, Any]]:
 
 @router.get("/browse")
 async def browse_host_folders(path: str | None = None) -> dict[str, Any]:
-    return workspace_fs.browse_directories(path)
+    return await asyncio.to_thread(workspace_fs.browse_directories, path)
 
 
 @router.post("")
@@ -43,7 +62,7 @@ async def register_workspace(body: RegisterWorkspaceRequest, request: Request) -
     p = Path(body.path).expanduser().resolve()
     if not p.exists():
         raise HTTPException(status_code=400, detail=f"Path does not exist: {p}")
-    ws_id = body.id or body.name.lower().replace(" ", "-")
+    ws_id = _slugify_ws_id(body.id or body.name)
     stack = c.verifier.detect_stack(p)
     return await c.workspace_repo.upsert(ws_id, body.name, str(p), body.default_branch, stack)
 
@@ -61,7 +80,7 @@ async def clone_workspace(body: CloneWorkspaceRequest, request: Request) -> dict
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    ws_id = dest.name.lower().replace(" ", "-")
+    ws_id = _slugify_ws_id(dest.name)
     stack = c.verifier.detect_stack(dest)
     return await c.workspace_repo.upsert(ws_id, dest.name, str(dest), "main", stack)
 
@@ -77,56 +96,71 @@ async def delete_workspace(workspace_id: str, request: Request) -> dict[str, Any
 
 @router.get("/{workspace_id}/tree")
 async def get_workspace_tree(
-    workspace_id: str, request: Request, q: str = "", limit: int = 350
+    workspace_id: str,
+    request: Request,
+    subpath: str = "",
+    q: str = "",
+    limit: int = 250,
+    conversation_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    c = _container(request)
-    ws = await c.workspace_repo.get(workspace_id)
-    if ws is None:
-        raise HTTPException(status_code=404, detail="Workspace not found")
-    return workspace_fs.list_workspace_tree(Path(ws["path"]), query=q, limit=limit)
+    base_path = await _resolve_base_path(_container(request), workspace_id, conversation_id)
+    try:
+        return await asyncio.to_thread(
+            workspace_fs.list_workspace_tree, base_path, query=q, subpath=subpath, limit=limit
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.post("/{workspace_id}/fs/create")
+async def create_workspace_fs_entry(
+    workspace_id: str, body: FileCreateRequest, request: Request, conversation_id: str | None = None
+) -> dict[str, Any]:
+    base_path = await _resolve_base_path(_container(request), workspace_id, conversation_id)
+    try:
+        return workspace_fs.create_workspace_entry(base_path, body.path, body.is_dir)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FileExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/{workspace_id}/fs/rename")
+async def rename_workspace_fs_entry(
+    workspace_id: str, body: FileRenameRequest, request: Request, conversation_id: str | None = None
+) -> dict[str, Any]:
+    base_path = await _resolve_base_path(_container(request), workspace_id, conversation_id)
+    try:
+        return workspace_fs.rename_workspace_entry(base_path, body.old_path, body.new_path)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except (FileNotFoundError, FileExistsError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/{workspace_id}/file")
 async def read_workspace_file(
     workspace_id: str, file_path: str, request: Request, conversation_id: str | None = None
 ) -> dict[str, Any]:
-    c = _container(request)
-    base_path: Path | None = None
-    if conversation_id:
-        conv = await c.conversation_repo.get_conversation(conversation_id)
-        if conv and conv.worktree_path and Path(conv.worktree_path).exists():
-            base_path = Path(conv.worktree_path)
-    if base_path is None:
-        ws = await c.workspace_repo.get(workspace_id)
-        if ws is None:
-            raise HTTPException(status_code=404, detail="Workspace not found")
-        base_path = Path(ws["path"])
+    base_path = await _resolve_base_path(_container(request), workspace_id, conversation_id)
     try:
-        content = workspace_fs.read_workspace_file(base_path, file_path)
+        content = await asyncio.to_thread(workspace_fs.read_workspace_file, base_path, file_path)
         return {"file_path": file_path, "content": content}
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
 
 
 @router.post("/{workspace_id}/file")
 async def write_workspace_file(
     workspace_id: str, body: FileWriteRequest, request: Request, conversation_id: str | None = None
 ) -> dict[str, Any]:
-    c = _container(request)
-    base_path: Path | None = None
-    if conversation_id:
-        conv = await c.conversation_repo.get_conversation(conversation_id)
-        if conv and conv.worktree_path and Path(conv.worktree_path).exists():
-            base_path = Path(conv.worktree_path)
-    if base_path is None:
-        ws = await c.workspace_repo.get(workspace_id)
-        if ws is None:
-            raise HTTPException(status_code=404, detail="Workspace not found")
-        base_path = Path(ws["path"])
+    base_path = await _resolve_base_path(_container(request), workspace_id, conversation_id)
     try:
-        workspace_fs.write_workspace_file(base_path, body.file_path, body.content)
+        await asyncio.to_thread(workspace_fs.write_workspace_file, base_path, body.file_path, body.content)
         return {"saved": True, "file_path": body.file_path}
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -141,11 +175,14 @@ async def get_workspace_diffs(
     if ws is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
     root = Path(ws["path"])
-    changed = c.worktrees.list_changed_files(root)
+    changed = await asyncio.to_thread(c.worktrees.list_changed_files, root)
     target = file_path or (changed[0].path if changed else None)
     pair = None
     if target:
-        dp = c.worktrees.get_diff_pair(root, target)
+        try:
+            dp = await asyncio.to_thread(c.worktrees.get_diff_pair, root, target)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         pair = {"file_path": dp.file_path, "original": dp.original, "modified": dp.modified}
     return {"files": [{"path": f.path, "status": f.status} for f in changed], "active_diff": pair}
 

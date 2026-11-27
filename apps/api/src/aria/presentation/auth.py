@@ -1,0 +1,75 @@
+"""Local-first API & WebSocket Bearer token authentication guard."""
+
+import hmac
+
+from fastapi import HTTPException, Request, WebSocket, status
+
+from aria.infrastructure.config.settings import Settings
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _is_local_request(client_host: str | None, headers: dict[str, str]) -> bool:
+    if any(k.lower() in {"x-forwarded-for", "x-forwarded-host"} for k in headers):
+        return False
+    return (client_host or "") in _LOOPBACK_HOSTS
+
+
+def _check_token(expected: str, provided: str) -> bool:
+    return bool(expected) and hmac.compare_digest(provided.encode(), expected.encode())
+
+
+def _extract_bearer(auth_header: str) -> str:
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return ""
+
+
+def _resolve_settings(request_or_ws: Request | WebSocket) -> Settings:
+    container = getattr(request_or_ws.app.state, "container", None)
+    if container is not None:
+        return container.settings
+    from aria.infrastructure.config.settings import get_settings
+
+    return get_settings()
+
+
+async def verify_api_token(request: Request) -> None:
+    """Enforce Bearer auth when ARIA_API_TOKEN is set or request is non-local."""
+    settings = _resolve_settings(request)
+    headers = dict(request.headers)
+    client_host = request.client.host if request.client else None
+
+    if not settings.api_token:
+        if settings.require_auth_on_remote and (
+            settings.is_remote_bind() or not _is_local_request(client_host, headers)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="ARIA_API_TOKEN must be configured for remote access",
+            )
+        return
+
+    token = _extract_bearer(headers.get("authorization", ""))
+    if not _check_token(settings.api_token, token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing Bearer token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+async def verify_ws_token(websocket: WebSocket) -> bool:
+    """Validate WebSocket connection via query ?token= or Authorization header."""
+    settings = _resolve_settings(websocket)
+    headers = dict(websocket.headers)
+    client_host = websocket.client.host if websocket.client else None
+
+    if not settings.api_token:
+        return not (
+            settings.require_auth_on_remote
+            and (settings.is_remote_bind() or not _is_local_request(client_host, headers))
+        )
+
+    token = websocket.query_params.get("token", "") or _extract_bearer(headers.get("authorization", ""))
+    return _check_token(settings.api_token, token)

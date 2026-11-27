@@ -1,9 +1,16 @@
 """Quality Gate Coordinator combining automated build/test checks and AI code review."""
 
+import re
 from pathlib import Path
 
 from aria.domain.entities import AgentRole, QualityVerdict
 from aria.domain.ports import LLMRouterPort, VerifierPort, WorkspacePort
+
+_VERIFY_RE = re.compile(
+    r"\b(compile|build|gradle|pytest|vitest|jest|tsc|eslint|ruff|"
+    r"pyright|lint|typecheck|verify|unit tests?|run tests?)\b",
+    re.IGNORECASE,
+)
 
 
 class QualityGateService:
@@ -16,8 +23,10 @@ class QualityGateService:
 
     async def evaluate(self, worktree_path: Path, objective: str, stack_hint: str = "") -> QualityVerdict:
         changed = self._workspace.list_changed_files(worktree_path)
-        verdict = await self._verifier.verify_workspace(worktree_path, stack_hint=stack_hint)
+        if not changed and not _VERIFY_RE.search(objective):
+            return QualityVerdict(passed=True, checks_run=(), summary="", details="")
 
+        verdict = await self._verifier.verify_workspace(worktree_path, stack_hint=stack_hint)
         if not changed:
             return verdict
 

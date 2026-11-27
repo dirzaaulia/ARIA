@@ -17,3 +17,7 @@ class MissionGraphState(TypedDict):
     quality_passed: bool
     quality_summary: str
     approved: bool
+    retry_count: int
+    max_retries: int
+    verify_feedback: str
+    review_notes: str

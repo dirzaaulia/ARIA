@@ -8,91 +8,109 @@ import httpx
 
 from aria.domain.entities import AgentRole
 from aria.infrastructure.config.settings import Settings
+from aria.infrastructure.llm.circuit_breaker import ProviderCircuitBreaker, retry_transient
 
 logger = logging.getLogger("aria.llm_router")
 
 
 class ZeroCostLLMRouter:
-    """Implements LLMRouterPort strictly using $0 free-tier endpoints."""
+    """Implements LLMRouterPort strictly using $0 free-tier endpoints with circuit breaker."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, breaker: ProviderCircuitBreaker | None = None) -> None:
         self._settings = settings
-        self._last_errors: dict[str, str] = {}
+        self._breaker = breaker or ProviderCircuitBreaker(failure_threshold=3, cooldown_s=60.0)
 
     def provider_status(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "id": "gemini-free",
-                "name": "Google AI Studio (Free Tier)",
-                "model": "gemini-2.5-flash",
-                "configured": bool(self._settings.gemini_api_key),
-                "cost": "$0",
-                "last_error": self._last_errors.get("gemini"),
-            },
-            {
-                "id": "groq-free",
-                "name": "Groq Cloud (Free Tier)",
-                "model": "llama-3.3-70b-versatile",
-                "configured": bool(self._settings.groq_api_key),
-                "cost": "$0",
-                "last_error": self._last_errors.get("groq"),
-            },
-            {
-                "id": "openrouter-free",
-                "name": "OpenRouter (:free)",
-                "model": "qwen/qwen3-coder:free",
-                "configured": bool(self._settings.openrouter_api_key),
-                "cost": "$0",
-                "last_error": self._last_errors.get("openrouter"),
-            },
+        specs = [
+            (
+                "gemini-free",
+                "Google AI Studio (Free Tier)",
+                "gemini-2.5-flash",
+                bool(self._settings.gemini_api_key),
+            ),
+            (
+                "groq-free",
+                "Groq Cloud (Free Tier)",
+                "llama-3.3-70b-versatile",
+                bool(self._settings.groq_api_key),
+            ),
+            (
+                "openrouter-free",
+                "OpenRouter (:free)",
+                "qwen/qwen3-coder:free",
+                bool(self._settings.openrouter_api_key),
+            ),
         ]
+        out: list[dict[str, Any]] = []
+        for pid, name, model, configured in specs:
+            snap = self._breaker.snapshot(pid)
+            out.append(
+                {
+                    "id": pid,
+                    "name": name,
+                    "model": model,
+                    "configured": configured,
+                    "cost": "$0",
+                    "circuit_state": snap["state"],
+                    "failures": snap["failures"],
+                    "last_error": snap["last_error"],
+                }
+            )
+        return out
 
     async def complete(self, system: str, prompt: str, role: AgentRole) -> dict[str, Any]:
         errors: list[str] = []
         t0 = time.perf_counter()
+        candidates = self._build_candidates(system, prompt)
 
-        if self._settings.gemini_api_key:
+        for pid, caller in candidates:
+            if not self._breaker.allow_request(pid):
+                errors.append(f"{pid}: circuit_open")
+                continue
             try:
-                res = await self._call_gemini(system, prompt)
+                res = await retry_transient(caller)
+                self._breaker.record_success(pid)
                 res["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
                 return res
             except Exception as exc:
-                self._last_errors["gemini"] = str(exc)
-                errors.append(f"gemini: {exc}")
-
-        if self._settings.groq_api_key:
-            try:
-                res = await self._call_openai_compat(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    self._settings.groq_api_key,
-                    "llama-3.3-70b-versatile",
-                    system,
-                    prompt,
-                    "groq-free",
-                )
-                res["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
-                return res
-            except Exception as exc:
-                self._last_errors["groq"] = str(exc)
-                errors.append(f"groq: {exc}")
-
-        if self._settings.openrouter_api_key:
-            try:
-                res = await self._call_openai_compat(
-                    "https://openrouter.ai/api/v1/chat/completions",
-                    self._settings.openrouter_api_key,
-                    "qwen/qwen3-coder:free",
-                    system,
-                    prompt,
-                    "openrouter-free",
-                )
-                res["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
-                return res
-            except Exception as exc:
-                self._last_errors["openrouter"] = str(exc)
-                errors.append(f"openrouter: {exc}")
+                self._breaker.record_failure(pid, str(exc))
+                errors.append(f"{pid}: {exc}")
 
         raise RuntimeError(f"All $0 REST LLM providers unavailable for {role.value}: {'; '.join(errors)}")
+
+    def _build_candidates(self, system: str, prompt: str) -> list[tuple[str, Any]]:
+        out: list[tuple[str, Any]] = []
+        if self._settings.gemini_api_key:
+            out.append(("gemini-free", lambda: self._call_gemini(system, prompt)))
+        if self._settings.groq_api_key:
+            out.append(
+                (
+                    "groq-free",
+                    lambda: self._call_openai_compat(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        self._settings.groq_api_key,
+                        "llama-3.3-70b-versatile",
+                        system,
+                        prompt,
+                        "groq-free",
+                    ),
+                )
+            )
+        if self._settings.openrouter_api_key:
+            out.append(
+                (
+                    "openrouter-free",
+                    lambda: self._call_openai_compat(
+                        "https://openrouter.ai/api/v1/chat/completions",
+                        self._settings.openrouter_api_key,
+                        "qwen/qwen3-coder:free",
+                        system,
+                        prompt,
+                        "openrouter-free",
+                    ),
+                )
+            )
+        return out
 
     async def _call_gemini(self, system: str, prompt: str) -> dict[str, Any]:
         url = (
@@ -111,7 +129,6 @@ class ZeroCostLLMRouter:
         parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         text_out = "".join(str(p.get("text", "")) for p in parts)
         usage = data.get("usageMetadata", {})
-        self._last_errors.pop("gemini", None)
         return {
             "provider": "gemini-free",
             "model": "gemini-2.5-flash",
@@ -121,8 +138,9 @@ class ZeroCostLLMRouter:
         }
 
     async def _call_openai_compat(
-        self, url: str, key: str, model: str, system: str, prompt: str, provider: str
+        self, url: str, key: str, model: str, system: str, prompt: str, provider_id: str
     ) -> dict[str, Any]:
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         payload = {
             "model": model,
             "temperature": 0.2,
@@ -132,16 +150,15 @@ class ZeroCostLLMRouter:
             ],
         }
         async with httpx.AsyncClient(timeout=45.0) as client:
-            resp = await client.post(url, json=payload, headers={"Authorization": f"Bearer {key}"})
+            resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
-        content = data["choices"][0]["message"]["content"]
+        choice = data.get("choices", [{}])[0].get("message", {}).get("content", "")
         usage = data.get("usage", {})
-        self._last_errors.pop(provider.split("-")[0], None)
         return {
-            "provider": provider,
+            "provider": provider_id,
             "model": model,
-            "content": content,
+            "content": str(choice),
             "tokens_in": int(usage.get("prompt_tokens", 0)),
             "tokens_out": int(usage.get("completion_tokens", 0)),
         }

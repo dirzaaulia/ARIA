@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from aria.domain.entities import ApprovalRequest, ApprovalStatus
@@ -106,7 +106,10 @@ class PostgresWorkspaceRepo:
         stack: str = "auto",
     ) -> dict[str, Any]:
         async with self._sf() as s:
-            row = await s.get(WorkspaceModel, workspace_id)
+            stmt = select(WorkspaceModel).where(
+                or_(WorkspaceModel.id == workspace_id, WorkspaceModel.path == path)
+            )
+            row = (await s.execute(stmt)).scalar_one_or_none()
             if row is None:
                 row = WorkspaceModel(
                     id=workspace_id,

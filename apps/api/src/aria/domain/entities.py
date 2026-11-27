@@ -147,6 +147,7 @@ class FileTreeNode:
     path: str
     name: str
     is_dir: bool
+    has_children: bool = False
 
 
 @dataclass

@@ -152,3 +152,29 @@ def test_workspace_fs_browse_and_traversal_guard(tmp_path: Path) -> None:
 
     with pytest.raises(PermissionError):
         workspace_fs.read_workspace_file(tmp_path, "../../etc/passwd")
+
+
+@pytest.mark.asyncio
+async def test_quality_gate_skips_compile_for_readonly_tasks(tmp_path: Path) -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from aria.application.quality.quality_gate import QualityGateService
+    from aria.domain.entities import QualityVerdict
+
+    verifier = MagicMock()
+    verifier.verify_workspace = AsyncMock(
+        return_value=QualityVerdict(passed=True, checks_run=("gradle-compile",), summary="OK")
+    )
+    ws = MagicMock()
+    ws.list_changed_files.return_value = []
+    llm = MagicMock()
+
+    gate = QualityGateService(verifier, ws, llm)
+    res_readonly = await gate.evaluate(tmp_path, "coba kamu rangkum projek ini udah sampai mana")
+    assert res_readonly.passed is True
+    assert res_readonly.summary == ""
+    verifier.verify_workspace.assert_not_awaited()
+
+    res_explicit = await gate.evaluate(tmp_path, "compile and verify gradle build")
+    assert res_explicit.summary == "OK"
+    verifier.verify_workspace.assert_awaited_once()

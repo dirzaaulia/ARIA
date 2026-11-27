@@ -57,12 +57,48 @@ export function FleetPanel() {
                 <span className="font-mono text-[10px] text-emerald-400">{p.cost}</span>
               </div>
               <div className="font-mono text-[11px] text-zinc-400">{p.model}</div>
-              <div className={cn("text-[10px] font-mono", p.configured ? "text-emerald-400" : "text-zinc-600")}>
-                {p.configured ? "API Key Configured" : "Not Configured"}
+              <div className="flex items-center justify-between text-[10px] font-mono">
+                <span className={p.configured ? "text-emerald-400" : "text-zinc-600"}>
+                  {p.configured ? "API Key Configured" : "Not Configured"}
+                </span>
+                {p.circuit_state && (
+                  <span
+                    className={cn(
+                      "px-1.5 py-0.5 rounded uppercase",
+                      p.circuit_state === "closed"
+                        ? "bg-emerald-950 text-emerald-300"
+                        : "bg-amber-950 text-amber-300"
+                    )}
+                  >
+                    {p.circuit_state}
+                  </span>
+                )}
               </div>
             </div>
           ))}
         </div>
+      </section>
+
+      <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          MCP Tool Servers
+        </h3>
+        {fleet.mcp_servers && fleet.mcp_servers.length > 0 ? (
+          <div className="space-y-1.5">
+            {fleet.mcp_servers.map((srv) => (
+              <div key={srv.name} className="p-2.5 rounded bg-black border border-zinc-900 flex justify-between text-xs font-mono">
+                <span className="text-zinc-200">{srv.name}</span>
+                <span className={srv.enabled ? "text-emerald-400" : "text-zinc-600"}>
+                  {srv.enabled ? srv.command : "disabled"}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-3 rounded bg-black border border-zinc-900 text-xs font-mono text-zinc-500">
+            No MCP servers configured (add mcp_servers.json)
+          </div>
+        )}
       </section>
 
       <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">

@@ -1,37 +1,60 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Check, Folder, GitBranch, GitCommit, X } from "lucide-react";
-import { useState } from "react";
-import { useControlStore } from "@/entities/control-plane/store";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Check, FolderOpen, GitCommit, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { ariaApi } from "@/shared/api/client";
+import type { Workspace } from "@/shared/api/types";
 import { cn } from "@/shared/lib/utils";
+import { HostDirectoryPicker } from "./HostDirectoryPicker";
 
-export function WorkspaceManagerModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const qc = useQueryClient();
-  const { setWorkspace } = useControlStore();
+interface WorkspaceManagerModalProps {
+  open: boolean;
+  onClose: () => void;
+  onWorkspaceReady: (ws: Workspace) => void;
+}
+
+export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: WorkspaceManagerModalProps) {
   const [tab, setTab] = useState<"browse" | "clone">("browse");
-  const [browsePath, setBrowsePath] = useState("");
+  const [browseDir, setBrowseDir] = useState("");
+  const [typedPath, setTypedPath] = useState("");
   const [wsName, setWsName] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
   const [cloneParent, setCloneParent] = useState("");
+  const [cloneBrowseDir, setCloneBrowseDir] = useState("");
+  const [showClonePicker, setShowClonePicker] = useState(false);
   const [cloneName, setCloneName] = useState("");
   const [cloneUser, setCloneUser] = useState("");
   const [cloneToken, setCloneToken] = useState("");
   const [errMsg, setErrMsg] = useState("");
 
-  const { data: browse } = useQuery({
-    queryKey: ["browse-host", browsePath],
-    queryFn: () => ariaApi.browseHost(browsePath),
+  useEffect(() => {
+    if (open) {
+      setTab("browse");
+      setBrowseDir("");
+      setTypedPath("");
+      setWsName("");
+      setRepoUrl("");
+      setCloneParent("");
+      setCloneBrowseDir("");
+      setShowClonePicker(false);
+      setCloneName("");
+      setCloneUser("");
+      setCloneToken("");
+      setErrMsg("");
+    }
+  }, [open]);
+
+  const { data: hostRoot } = useQuery({
+    queryKey: ["browse-host", ""],
+    queryFn: () => ariaApi.browseHost(""),
     enabled: open,
   });
 
   const registerMut = useMutation({
     mutationFn: ({ name, path }: { name: string; path: string }) => ariaApi.registerWorkspace(name, path),
     onSuccess: (ws) => {
-      qc.invalidateQueries({ queryKey: ["workspaces"] });
-      setWorkspace(ws.id);
-      setErrMsg("");
+      onWorkspaceReady(ws);
       onClose();
     },
     onError: (e: Error) => setErrMsg(e.message),
@@ -41,15 +64,13 @@ export function WorkspaceManagerModal({ open, onClose }: { open: boolean; onClos
     mutationFn: () =>
       ariaApi.cloneWorkspace(
         repoUrl.trim(),
-        cloneParent.trim() || browse?.home || ".",
+        cloneParent.trim() || hostRoot?.home || ".",
         cloneName.trim(),
         cloneUser.trim(),
         cloneToken.trim()
       ),
     onSuccess: (ws) => {
-      qc.invalidateQueries({ queryKey: ["workspaces"] });
-      setWorkspace(ws.id);
-      setErrMsg("");
+      onWorkspaceReady(ws);
       onClose();
     },
     onError: (e: Error) => setErrMsg(e.message),
@@ -57,23 +78,23 @@ export function WorkspaceManagerModal({ open, onClose }: { open: boolean; onClos
 
   if (!open) return null;
 
-  const currentDir = browse?.current ?? "";
+  const targetPath = typedPath.trim() || browseDir || hostRoot?.current || "";
   const defaultName =
-    wsName.trim() || currentDir.split(/[\\/]/).filter(Boolean).at(-1) || "Project";
+    wsName.trim() || targetPath.split(/[\\/]/).filter(Boolean).at(-1) || "Project";
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-2xl bg-[#09090b] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
         <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wider text-white">
-            Open or Clone Workspace Folder
+            Add Workspace
           </span>
           <button onClick={onClose} className="text-zinc-500 hover:text-white cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-4 pt-2.5 border-b border-zinc-800 flex gap-2">
+        <div className="px-4 pt-2 border-b border-zinc-800 flex gap-2">
           <button
             onClick={() => { setTab("browse"); setErrMsg(""); }}
             className={cn(
@@ -81,7 +102,7 @@ export function WorkspaceManagerModal({ open, onClose }: { open: boolean; onClos
               tab === "browse" ? "border-white text-white font-semibold" : "border-transparent text-zinc-500"
             )}
           >
-            Host Folder Browser
+            Open Local Folder
           </button>
           <button
             onClick={() => { setTab("clone"); setErrMsg(""); }}
@@ -90,7 +111,7 @@ export function WorkspaceManagerModal({ open, onClose }: { open: boolean; onClos
               tab === "clone" ? "border-white text-white font-semibold" : "border-transparent text-zinc-500"
             )}
           >
-            Clone Git Repository
+            Clone Repository
           </button>
         </div>
 
@@ -102,48 +123,12 @@ export function WorkspaceManagerModal({ open, onClose }: { open: boolean; onClos
 
         {tab === "browse" ? (
           <div className="p-4 flex-1 flex flex-col gap-3 overflow-hidden">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setBrowsePath(browse?.parent ?? "")}
-                className="px-2 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer"
-                title="Parent folder"
-              >
-                <ArrowUp className="w-3.5 h-3.5" /> Up
-              </button>
-              <input
-                value={browsePath || currentDir}
-                onChange={(e) => setBrowsePath(e.target.value)}
-                placeholder="Host path (drives or /Users/...)"
-                className="flex-1 bg-black border border-zinc-800 rounded px-2.5 py-1.5 text-xs font-mono text-zinc-200"
-              />
-              <button
-                onClick={() => setBrowsePath(browse?.home ?? "")}
-                className="px-2.5 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-xs text-zinc-400 hover:text-white cursor-pointer"
-              >
-                Home
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto border border-zinc-800 rounded-md bg-black divide-y divide-zinc-900 min-h-48 max-h-64">
-              {(browse?.entries ?? []).map((entry) => (
-                <button
-                  key={entry.path}
-                  onClick={() => setBrowsePath(entry.path)}
-                  className="w-full px-3 py-2 text-left text-xs flex items-center justify-between hover:bg-zinc-900 cursor-pointer"
-                >
-                  <span className="flex items-center gap-2 font-mono text-zinc-200 truncate">
-                    <Folder className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
-                    <span className="truncate">{entry.name}</span>
-                  </span>
-                  {entry.is_git_repo && (
-                    <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
-                      <GitBranch className="w-3 h-3" /> git
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-
+            <HostDirectoryPicker
+              browseDir={browseDir}
+              typedPath={typedPath}
+              onTypedPathChange={setTypedPath}
+              onBrowseDirChange={setBrowseDir}
+            />
             <div className="flex items-center gap-2 pt-1">
               <input
                 value={wsName}
@@ -152,8 +137,8 @@ export function WorkspaceManagerModal({ open, onClose }: { open: boolean; onClos
                 className="w-48 bg-black border border-zinc-800 rounded px-2.5 py-1.5 text-xs"
               />
               <button
-                onClick={() => registerMut.mutate({ name: defaultName, path: currentDir })}
-                disabled={!currentDir || registerMut.isPending}
+                onClick={() => registerMut.mutate({ name: defaultName, path: targetPath })}
+                disabled={!targetPath || registerMut.isPending}
                 className="flex-1 py-1.5 rounded bg-white text-black text-xs font-semibold hover:bg-zinc-200 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
@@ -162,19 +147,39 @@ export function WorkspaceManagerModal({ open, onClose }: { open: boolean; onClos
             </div>
           </div>
         ) : (
-          <div className="p-4 space-y-2.5 text-xs">
+          <div className="p-4 space-y-2.5 text-xs overflow-y-auto">
             <input
               placeholder="HTTPS Repo URL (https://github.com/org/repo.git)"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
               className="w-full bg-black border border-zinc-800 rounded px-3 py-2 font-mono"
             />
-            <input
-              placeholder={`Target parent folder (default: ${browse?.home ?? "~"})`}
-              value={cloneParent}
-              onChange={(e) => setCloneParent(e.target.value)}
-              className="w-full bg-black border border-zinc-800 rounded px-3 py-2 font-mono"
-            />
+            <div className="flex items-center gap-1.5">
+              <input
+                placeholder={`Target parent folder (default: ${hostRoot?.home ?? "~"})`}
+                value={cloneParent}
+                onChange={(e) => setCloneParent(e.target.value)}
+                className="flex-1 bg-black border border-zinc-800 rounded px-3 py-2 font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setShowClonePicker((p) => !p)}
+                className="px-2.5 py-2 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5" /> Browse
+              </button>
+            </div>
+
+            {showClonePicker && (
+              <HostDirectoryPicker
+                browseDir={cloneBrowseDir}
+                typedPath={cloneParent}
+                onTypedPathChange={setCloneParent}
+                onBrowseDirChange={setCloneBrowseDir}
+                listMaxHeightClass="max-h-40"
+              />
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               <input
                 placeholder="Folder name (optional)"

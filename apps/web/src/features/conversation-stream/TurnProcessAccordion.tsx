@@ -1,0 +1,177 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Brain, CheckCircle2, ChevronDown, ChevronRight, Loader2, ShieldCheck, Wrench, XCircle } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useControlStore } from "@/entities/control-plane/store";
+import { ariaApi } from "@/shared/api/client";
+import type { MissionEvent } from "@/shared/api/types";
+import { cn } from "@/shared/lib/utils";
+
+interface ToolStep {
+  callId: string;
+  label: string;
+  status: "running" | "completed" | "failed" | "auto_approved" | "denied";
+  reason?: string;
+}
+
+const EMPTY_LIST: MissionEvent[] = [];
+
+export function TurnProcessAccordion({
+  missionId,
+  isRunning,
+}: {
+  missionId: string | null;
+  isRunning: boolean;
+}) {
+  const liveEvents = useControlStore(
+    (s) => (missionId ? s.liveEventsByMission[missionId] : undefined) ?? EMPTY_LIST
+  );
+  const [open, setOpen] = useState(isRunning);
+  const [userToggled, setUserToggled] = useState(false);
+
+  const { data: persistedEvents = [] } = useQuery({
+    queryKey: ["mission-events", missionId],
+    queryFn: () => ariaApi.getMissionEvents(missionId!),
+    enabled: Boolean(missionId),
+    staleTime: isRunning ? 1500 : 60_000,
+  });
+
+  useEffect(() => {
+    if (!userToggled) setOpen(isRunning);
+  }, [isRunning, userToggled]);
+
+  const events = liveEvents.length >= persistedEvents.length ? liveEvents : persistedEvents;
+
+  const { thoughtText, tools, planSteps } = useMemo(() => {
+    const thoughts: string[] = [];
+    const toolMap = new Map<string, ToolStep>();
+    const plans: string[] = [];
+
+    for (const ev of events) {
+      if (ev.kind === "thought_delta") {
+        const txt = typeof ev.payload?.text === "string" ? ev.payload.text : "";
+        if (txt) thoughts.push(txt);
+      } else if (ev.kind === "plan_created" && Array.isArray(ev.payload?.steps)) {
+        for (const s of ev.payload.steps) {
+          if (typeof s === "string") plans.push(s);
+        }
+      } else if (ev.kind === "tool_invoked") {
+        const callId = String(ev.payload?.call_id ?? `${toolMap.size}`);
+        const label = String(ev.payload?.tool ?? "tool");
+        toolMap.set(callId, { callId, label, status: "running" });
+      } else if (ev.kind === "tool_observed") {
+        const callId = String(ev.payload?.call_id ?? "");
+        const statusRaw = String(ev.payload?.status ?? "completed");
+        const reason = typeof ev.payload?.reason === "string" ? ev.payload.reason : undefined;
+        const status: ToolStep["status"] =
+          statusRaw === "failed"
+            ? "failed"
+            : statusRaw === "denied"
+              ? "denied"
+              : statusRaw === "auto_approved"
+                ? "auto_approved"
+                : "completed";
+        const existing = toolMap.get(callId);
+        if (existing) {
+          existing.status = status;
+          if (reason) existing.reason = reason;
+        } else if (callId) {
+          toolMap.set(callId, { callId, label: callId, status, reason });
+        }
+      }
+    }
+    const resolvedTools = Array.from(toolMap.values()).map((t) =>
+      !isRunning && t.status === "running" ? { ...t, status: "completed" as const } : t
+    );
+    return { thoughtText: thoughts.join(""), tools: resolvedTools, planSteps: plans };
+  }, [events, isRunning]);
+
+  if (!missionId || (!isRunning && !thoughtText && tools.length === 0 && planSteps.length === 0)) {
+    return null;
+  }
+
+  return (
+    <div className="mb-2.5 rounded-lg border border-zinc-800/80 bg-[#060608] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => {
+          setUserToggled(true);
+          setOpen((v) => !v);
+        }}
+        className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 transition cursor-pointer"
+      >
+        <span className="flex items-center gap-2 truncate">
+          {open ? <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 flex-shrink-0" />}
+          {isRunning ? (
+            <Loader2 className="w-3 h-3 animate-spin text-sky-400 flex-shrink-0" />
+          ) : (
+            <Brain className="w-3 h-3 text-zinc-500 flex-shrink-0" />
+          )}
+          <span className="truncate">
+            {isRunning ? "Thinking & running tools..." : "Thought & Tools"}
+            {tools.length > 0 ? ` · ${tools.length} tool${tools.length > 1 ? "s" : ""}` : ""}
+          </span>
+        </span>
+        <span className="text-[10px] text-zinc-500 flex-shrink-0">{open ? "Hide" : "Show"}</span>
+      </button>
+
+      {open && (
+        <div className="px-3 py-2 border-t border-zinc-800/70 space-y-2 text-[11px]">
+          {planSteps.length > 0 && (
+            <div className="space-y-0.5 text-zinc-400 font-mono">
+              {planSteps.map((s, idx) => (
+                <div key={idx} className="truncate">
+                  {idx + 1}. {s}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {thoughtText && (
+            <div className="text-zinc-400 whitespace-pre-wrap break-words leading-relaxed max-h-44 overflow-y-auto pr-1 font-sans">
+              {thoughtText}
+            </div>
+          )}
+
+          {tools.length > 0 && (
+            <div className="space-y-1 font-mono">
+              {tools.map((t) => (
+                <div
+                  key={t.callId}
+                  className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-zinc-950 border border-zinc-800/80"
+                >
+                  <span className="flex items-center gap-1.5 text-zinc-300 truncate">
+                    <Wrench className="w-3 h-3 text-zinc-500 flex-shrink-0" />
+                    <span className="truncate">{t.label}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      "text-[10px] flex items-center gap-1 flex-shrink-0",
+                      t.status === "running"
+                        ? "text-sky-400"
+                        : t.status === "failed" || t.status === "denied"
+                          ? "text-rose-400"
+                          : "text-emerald-400"
+                    )}
+                  >
+                    {t.status === "running" ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : t.status === "auto_approved" ? (
+                      <ShieldCheck className="w-3 h-3" />
+                    ) : t.status === "failed" || t.status === "denied" ? (
+                      <XCircle className="w-3 h-3" />
+                    ) : (
+                      <CheckCircle2 className="w-3 h-3" />
+                    )}
+                    <span>{t.status}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

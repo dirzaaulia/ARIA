@@ -40,6 +40,7 @@ export interface FileTreeNode {
   path: string;
   name: string;
   is_dir: boolean;
+  has_children?: boolean;
 }
 
 export interface Mission {
@@ -107,7 +108,15 @@ export interface AgentFleetResponse {
     model: string;
     configured: boolean;
     cost: string;
+    circuit_state?: string;
+    failures?: number;
     last_error: string | null;
+  }>;
+  mcp_servers?: Array<{
+    name: string;
+    command: string;
+    args: string[];
+    enabled: boolean;
   }>;
   toolchains: {
     android_cli: {

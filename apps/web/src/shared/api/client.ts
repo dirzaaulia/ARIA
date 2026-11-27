@@ -14,12 +14,41 @@ import type {
   Workspace,
 } from "./types";
 
+let authHandler: (() => void) | null = null;
+
+export function registerAuthHandler(fn: () => void): void {
+  authHandler = fn;
+}
+
+export function getApiToken(): string {
+  if (typeof window !== "undefined") {
+    const stored = window.localStorage.getItem("aria_api_token");
+    if (stored) return stored;
+  }
+  return process.env.NEXT_PUBLIC_ARIA_TOKEN ?? "";
+}
+
+export function setApiToken(token: string): void {
+  if (typeof window === "undefined") return;
+  const trimmed = token.trim();
+  if (trimmed) {
+    window.localStorage.setItem("aria_api_token", trimmed);
+  } else {
+    window.localStorage.removeItem("aria_api_token");
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getApiToken();
+  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const res = await fetch(path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...authHeaders, ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
+    if (res.status === 401 && authHandler) {
+      authHandler();
+    }
     const text = await res.text();
     throw new Error(text || `HTTP ${res.status}`);
   }
@@ -39,8 +68,40 @@ export const ariaApi = {
     }),
   deleteWorkspace: (workspaceId: string) =>
     req<{ deleted: boolean }>(`/api/workspaces/${workspaceId}`, { method: "DELETE" }),
-  getWorkspaceTree: (workspaceId: string, q = "") =>
-    req<FileTreeNode[]>(`/api/workspaces/${workspaceId}/tree${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  getWorkspaceTree: (
+    workspaceId: string,
+    opts?: { q?: string; subpath?: string; conversationId?: string | null }
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.q) params.set("q", opts.q);
+    if (opts?.subpath) params.set("subpath", opts.subpath);
+    if (opts?.conversationId) params.set("conversation_id", opts.conversationId);
+    const qs = params.toString();
+    return req<FileTreeNode[]>(`/api/workspaces/${workspaceId}/tree${qs ? `?${qs}` : ""}`);
+  },
+  createFsEntry: (workspaceId: string, path: string, isDir: boolean, convId?: string | null) =>
+    req<FileTreeNode>(
+      `/api/workspaces/${workspaceId}/fs/create${convId ? `?conversation_id=${convId}` : ""}`,
+      { method: "POST", body: JSON.stringify({ path, is_dir: isDir }) }
+    ),
+  renameFsEntry: (workspaceId: string, oldPath: string, newPath: string, convId?: string | null) =>
+    req<FileTreeNode>(
+      `/api/workspaces/${workspaceId}/fs/rename${convId ? `?conversation_id=${convId}` : ""}`,
+      { method: "POST", body: JSON.stringify({ old_path: oldPath, new_path: newPath }) }
+    ),
+  synthesizeVoice: async (
+    text: string,
+    voice = "en-US-AvaMultilingualNeural",
+    rate = "+0%"
+  ): Promise<Blob> => {
+    const res = await fetch("/api/voice/synthesize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, voice, rate }),
+    });
+    if (!res.ok) throw new Error((await res.text()) || `Voice HTTP ${res.status}`);
+    return res.blob();
+  },
   readFile: (workspaceId: string, filePath: string, convId?: string | null) =>
     req<{ file_path: string; content: string }>(
       `/api/workspaces/${workspaceId}/file?file_path=${encodeURIComponent(filePath)}${convId ? `&conversation_id=${convId}` : ""}`
@@ -85,6 +146,8 @@ export const ariaApi = {
     req<{ discarded: boolean }>(`/api/conversations/${conversationId}/discard`, { method: "POST" }),
 
   listMissions: () => req<Mission[]>("/api/missions"),
+  cancelMission: (missionId: string) =>
+    req<{ id: string; status: string }>(`/api/missions/${missionId}/cancel`, { method: "POST" }),
   getMissionEvents: (missionId: string) => req<MissionEvent[]>(`/api/missions/${missionId}/events`),
   getWorkspaceDiffs: (workspaceId: string, filePath?: string) =>
     req<DiffResponse>(
@@ -103,28 +166,55 @@ export const ariaApi = {
     req<MemoryHit[]>(`/api/workspaces/${workspaceId}/memory?q=${encodeURIComponent(q)}`),
 };
 
-export function createEventSocket(onEvent: (ev: MissionEvent) => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+export function resolveWsUrl(): string {
   const explicit = process.env.NEXT_PUBLIC_WS_URL;
-  const wsUrl = explicit || `${proto}//${window.location.host}/api/ws/events`;
+  if (explicit) return explicit;
+  if (typeof window === "undefined") return "";
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  if (window.location.port === "3000") {
+    return `${proto}//${window.location.hostname}:8765/api/ws/events`;
+  }
+  return `${proto}//${window.location.host}/api/ws/events`;
+}
+
+export function createEventSocket(
+  onEvent: (ev: MissionEvent) => void,
+  onStatus?: (status: "connecting" | "connected" | "reconnecting") => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  const baseUrl = resolveWsUrl();
+  const token = getApiToken();
+  const wsUrl = token ? `${baseUrl}?token=${encodeURIComponent(token)}` : baseUrl;
   let closed = false;
+  let attempt = 0;
   let ws: WebSocket | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
   const connect = () => {
     if (closed) return;
+    onStatus?.(attempt === 0 ? "connecting" : "reconnecting");
     ws = new WebSocket(wsUrl);
+    ws.onopen = () => {
+      attempt = 0;
+      onStatus?.("connected");
+    };
     ws.onmessage = (msg) => {
       try {
         onEvent(JSON.parse(String(msg.data)) as MissionEvent);
       } catch {}
     };
     ws.onclose = () => {
-      if (!closed) setTimeout(connect, 2500);
+      if (closed) return;
+      onStatus?.("reconnecting");
+      const delay = Math.min(1000 * 2 ** attempt, 15000);
+      attempt += 1;
+      timer = setTimeout(connect, delay);
     };
   };
   connect();
   return () => {
     closed = true;
+    if (timer) clearTimeout(timer);
     ws?.close();
   };
 }

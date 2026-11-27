@@ -7,9 +7,14 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from aria.application.orchestration.graph_state import MissionGraphState
 from aria.application.orchestration.langgraph_engine import LangGraphOrchestrator
 from aria.application.orchestration.strategies import OrchestrationStrategy
+from aria.application.services.mission_helpers import (
+    initial_mission_state,
+    mission_worktree_session,
+    persist_fallback_reply,
+    reconcile_stale_running_missions,
+)
 from aria.domain.entities import (
     ApprovalRequest,
     ApprovalStatus,
@@ -19,7 +24,13 @@ from aria.domain.entities import (
     WorktreeSession,
 )
 from aria.domain.events import DomainEvent, EventKind
-from aria.domain.ports import ApprovalPort, EventBusPort, MissionRepoPort, WorkspacePort
+from aria.domain.ports import (
+    ApprovalPort,
+    ConversationRepoPort,
+    EventBusPort,
+    MissionRepoPort,
+    WorkspacePort,
+)
 
 logger = logging.getLogger("aria.mission_service")
 
@@ -35,6 +46,7 @@ class MissionService:
         strategy: OrchestrationStrategy,
         orchestrator: LangGraphOrchestrator,
         event_bus: EventBusPort,
+        convs: ConversationRepoPort | None = None,
     ) -> None:
         self._repo = repo
         self._approvals = approvals
@@ -42,6 +54,7 @@ class MissionService:
         self._strategy = strategy
         self._orchestrator = orchestrator
         self._bus = event_bus
+        self._convs = convs
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._permission_futures: dict[str, asyncio.Future[bool]] = {}
         self._completion_hooks: dict[str, Callable[[Mission, dict[str, Any]], Awaitable[None]]] = {}
@@ -108,21 +121,7 @@ class MissionService:
         return mission
 
     async def _execute_mission(self, mission: Mission, conversation_history: str = "") -> None:
-        state: MissionGraphState = {
-            "mission_id": mission.id,
-            "workspace_id": mission.workspace_id,
-            "worktree_path": mission.worktree_path or ".",
-            "objective": mission.objective,
-            "mode": mission.mode.value,
-            "conversation_history": conversation_history,
-            "plan_steps": [],
-            "context_text": "",
-            "agent_output": "",
-            "files_modified": [],
-            "quality_passed": True,
-            "quality_summary": "",
-            "approved": True,
-        }
+        state = initial_mission_state(mission, conversation_history)
         try:
             out, interrupted = await self._orchestrator.run(state)
             await self._finalize_state(mission, out, interrupted)
@@ -156,6 +155,8 @@ class MissionService:
         hook = self._completion_hooks.pop(mission.id, None)
         if hook is not None:
             await hook(mission, out)
+        elif mission.conversation_id and self._convs is not None:
+            await persist_fallback_reply(self._convs, mission, out)
         await self._bus.publish(
             DomainEvent(
                 mission_id=mission.id,
@@ -203,14 +204,31 @@ class MissionService:
         return req
 
     def build_worktree_session(self, mission: Mission, repo_root: Path) -> WorktreeSession:
-        return WorktreeSession(
-            mission_id=mission.id,
-            workspace_id=mission.workspace_id,
-            repo_root=repo_root,
-            worktree_path=Path(mission.worktree_path or repo_root),
-            branch_name=mission.worktree_branch or "HEAD",
-            base_commit="HEAD",
+        return mission_worktree_session(mission, repo_root)
+
+    async def cancel_mission(self, mission_id: str) -> Mission | None:
+        mission = await self._repo.get_mission(mission_id)
+        if mission is None:
+            return None
+        if task := self._tasks.get(mission_id):
+            task.cancel()
+        for aid, fut in list(self._permission_futures.items()):
+            if mission_id in aid and not fut.done():
+                fut.set_result(False)
+        mission.status, mission.error = MissionStatus.CANCELLED, "Cancelled by user"
+        await self._repo.update_mission(mission)
+        self._completion_hooks.pop(mission_id, None)
+        await self._bus.publish(
+            DomainEvent(
+                mission_id=mission_id,
+                kind=EventKind.MISSION_FAILED,
+                payload={"cancelled": True, "error": "Cancelled by user"},
+            )
         )
+        return mission
+
+    async def reconcile_orphaned_missions(self) -> int:
+        return await reconcile_stale_running_missions(self._repo, self._convs)
 
     async def shutdown(self) -> None:
         for task in list(self._tasks.values()):

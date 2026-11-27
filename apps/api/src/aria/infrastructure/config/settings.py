@@ -13,14 +13,19 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    database_url: str = "postgresql://aria:aria_dev_pgvector_2026@100.82.171.21:5433/aria"
+    database_url: str = "postgresql://aria:aria_local_dev@127.0.0.1:5433/aria"
     agy_app_data_dir: str = "antigravity-cli"
     agy_binary: str = ""
     api_host: str = "127.0.0.1"
     api_port: int = 8765
+    api_token: str = ""
+    require_auth_on_remote: bool = True
     cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
     worktree_folder_name: str = ".aria-worktrees"
     embed_model_name: str = "BAAI/bge-small-en-v1.5"
+    mcp_config_path: str = "mcp_servers.json"
+    max_verify_retries: int = 2
+    acp_task_timeout_s: float = 600.0
 
     # Non-prefixed $0 provider keys read from environment / .env
     gemini_api_key: str = ""
@@ -38,6 +43,9 @@ class Settings(BaseSettings):
         d = Path.home() / ".aria"
         d.mkdir(parents=True, exist_ok=True)
         return d
+
+    def is_remote_bind(self) -> bool:
+        return self.api_host not in {"127.0.0.1", "localhost", "::1"}
 
 
 class ProviderKeys(BaseSettings):

@@ -1,17 +1,30 @@
 """FastAPI Application Factory with PostgreSQL + LangGraph lifespan."""
 
+import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from aria.infrastructure.config.settings import Settings, get_settings
+from aria.infrastructure.telemetry.logging_config import (
+    configure_structured_logging,
+    request_id_var,
+)
+from aria.presentation.auth import verify_api_token
 from aria.presentation.container import AppContainer
-from aria.presentation.routers import conversations, missions, ops, workspaces
+from aria.presentation.middleware import (
+    SlidingWindowRateLimiter,
+    security_and_rate_limit_middleware,
+)
+from aria.presentation.routers import conversations, missions, ops, voice, workspaces
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    configure_structured_logging()
     cfg = settings or get_settings()
     container = AppContainer(cfg)
 
@@ -36,18 +49,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
     )
 
-    app.include_router(missions.router)
-    app.include_router(conversations.router)
-    app.include_router(workspaces.router)
-    app.include_router(ops.router)
+    limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60.0)
+
+    @app.middleware("http")
+    async def attach_request_id(request: Request, call_next: Any) -> Response:
+        req_id = request.headers.get("X-Request-ID") or f"req-{uuid.uuid4().hex[:10]}"
+        token = request_id_var.set(req_id)
+        try:
+            response = await security_and_rate_limit_middleware(request, call_next, limiter)
+            response.headers["X-Request-ID"] = req_id
+            return response
+        finally:
+            request_id_var.reset(token)
+
+    auth_deps = [Depends(verify_api_token)]
+    for router in (missions.router, conversations.router, workspaces.router, ops.router, voice.router):
+        app.include_router(router, dependencies=auth_deps)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "healthy", "service": "aria-control-plane", "version": "2.0.0"}
+
+    @app.get("/health/ready")
+    async def health_ready(request: Request, response: Response) -> dict[str, object]:
+        c: AppContainer = request.app.state.container
+        db_ok = False
+        pgvector_ok = False
+        try:
+            async with c.db.session_factory() as session:
+                await session.execute(text("SELECT 1"))
+                db_ok = True
+                ext = await session.scalar(
+                    text("SELECT extname FROM pg_extension WHERE extname = 'vector'")
+                )
+                pgvector_ok = ext == "vector"
+        except Exception:
+            db_ok = False
+        ready = db_ok and pgvector_ok and c.db.checkpointer is not None
+        if not ready:
+            response.status_code = 503
+        return {
+            "status": "ready" if ready else "degraded",
+            "database": db_ok,
+            "pgvector": pgvector_ok,
+            "checkpointer": c.db.checkpointer is not None,
+        }
 
     return app
 

@@ -155,16 +155,15 @@ class DatabaseManager:
     async def startup(self) -> BaseCheckpointSaver[Any]:
         async with self.engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-            await conn.run_sync(Base.metadata.create_all)
-            await conn.execute(
-                text("ALTER TABLE missions ADD COLUMN IF NOT EXISTS conversation_id VARCHAR(64)")
-            )
-            await conn.execute(
-                text(
-                    "CREATE INDEX IF NOT EXISTS ix_memories_fts ON memories "
-                    "USING GIN (to_tsvector('english', title || ' ' || content))"
+            has_alembic = await conn.scalar(text("SELECT to_regclass('public.alembic_version')"))
+            if has_alembic is None:
+                await conn.run_sync(Base.metadata.create_all)
+                await conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_memories_fts ON memories "
+                        "USING GIN (to_tsvector('english', title || ' ' || content))"
+                    )
                 )
-            )
 
         if sys.platform == "win32":
             proxy = _WindowsPostgresSaverProxy(self.settings.database_url)

@@ -31,6 +31,22 @@ class FileWriteRequest(BaseModel):
     content: str = ""
 
 
+class FileCreateRequest(BaseModel):
+    path: str = Field(..., min_length=1)
+    is_dir: bool = False
+
+
+class FileRenameRequest(BaseModel):
+    old_path: str = Field(..., min_length=1)
+    new_path: str = Field(..., min_length=1)
+
+
+class VoiceSynthesizeRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+    voice: str = "en-US-AvaMultilingualNeural"
+    rate: str = "+0%"
+
+
 class CreateConversationRequest(BaseModel):
     title: str = "New Thread"
 

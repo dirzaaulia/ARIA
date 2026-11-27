@@ -1,115 +1,163 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileCode, FilePlus, Folder, Search } from "lucide-react";
-import { useState } from "react";
+import { FilePlus2, FolderPlus, RefreshCw, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Tree, type TreeApi } from "react-arborist";
 import { useControlStore } from "@/entities/control-plane/store";
-import { ariaApi } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
+import { makeNodeRenderer } from "./ExplorerNodeRow";
+import { type ExplorerNode, useLazyFileTree } from "./useLazyFileTree";
 
 export function FileExplorerSection() {
-  const qc = useQueryClient();
   const { activeWorkspaceId, activeConversationId, activeFilePath, openFileInEditor } = useControlStore();
-  const [filter, setFilter] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [newPath, setNewPath] = useState("");
+  const [query, setQuery] = useState("");
+  const [creatingMode, setCreatingMode] = useState<"file" | "folder" | null>(null);
+  const [newPathInput, setNewPathInput] = useState("");
+  const [selectedDir, setSelectedDir] = useState("");
+  const [size, setSize] = useState({ width: 300, height: 220 });
+  const containerRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<TreeApi<ExplorerNode>>(null);
 
-  const { data: tree = [], isLoading } = useQuery({
-    queryKey: ["workspace-tree", activeWorkspaceId, filter],
-    queryFn: () => ariaApi.getWorkspaceTree(activeWorkspaceId, filter),
-    enabled: Boolean(activeWorkspaceId),
-  });
+  const { nodes, loading, loadingDirs, refreshRoot, loadChildren, createEntry, renameEntry } =
+    useLazyFileTree(activeWorkspaceId, activeConversationId, query);
 
-  const createFileMut = useMutation({
-    mutationFn: () => ariaApi.writeFile(activeWorkspaceId, newPath.trim(), "", activeConversationId),
-    onSuccess: () => {
-      const target = newPath.trim();
-      qc.invalidateQueries({ queryKey: ["workspace-tree", activeWorkspaceId] });
-      setCreating(false);
-      setNewPath("");
-      openFileInEditor(target);
-    },
-  });
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect && rect.height > 40) {
+        setSize({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const NodeRenderer = useMemo(
+    () =>
+      makeNodeRenderer({
+        activeFilePath,
+        loadingDirs,
+        onSelectDir: setSelectedDir,
+        onOpenFile: openFileInEditor,
+      }),
+    [activeFilePath, loadingDirs, openFileInEditor]
+  );
+
+  const startCreate = (kind: "file" | "folder") => {
+    setCreatingMode(kind);
+    setNewPathInput(selectedDir ? `${selectedDir}/` : "");
+  };
+
+  const submitCreate = async () => {
+    const rel = newPathInput.trim().replace(/^\/+/, "");
+    if (!rel || !creatingMode) return;
+    const isDir = creatingMode === "folder";
+    await createEntry(rel, isDir);
+    setCreatingMode(null);
+    setNewPathInput("");
+    if (!isDir) openFileInEditor(rel);
+  };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 border-t border-zinc-800/80 bg-[#070709]">
-      <div className="px-3 py-2 border-b border-zinc-800/80 flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Explorer</span>
+    <div className="flex-1 min-h-40 flex flex-col border-t border-zinc-800/80 overflow-hidden">
+      <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[#070709]">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 truncate">
+          Explorer
+        </span>
         {activeWorkspaceId && (
-          <button
-            onClick={() => setCreating((v) => !v)}
-            className="text-zinc-500 hover:text-white p-0.5 rounded hover:bg-zinc-800 cursor-pointer"
-            title="New File"
-          >
-            <FilePlus className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => startCreate("file")}
+              title="New File"
+              className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => startCreate("folder")}
+              title="New Folder"
+              className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void refreshRoot()}
+              title="Refresh Explorer"
+              className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+            >
+              <RefreshCw className={cn("w-3 h-3", loading && "animate-spin")} />
+            </button>
+          </div>
         )}
       </div>
 
-      {creating && (
-        <div className="p-2 border-b border-zinc-800 flex gap-1.5">
-          <input
-            placeholder="path/to/file.kt"
-            value={newPath}
-            onChange={(e) => setNewPath(e.target.value)}
-            className="flex-1 bg-black border border-zinc-800 rounded px-2 py-1 text-[11px] font-mono"
-          />
-          <button
-            onClick={() => createFileMut.mutate()}
-            disabled={!newPath.trim() || createFileMut.isPending}
-            className="px-2 py-1 rounded bg-white text-black text-[10px] font-semibold cursor-pointer"
-          >
-            Add
-          </button>
+      {activeWorkspaceId && (
+        <div className="px-2 pb-1.5 space-y-1">
+          <div className="relative">
+            <Search className="w-3 h-3 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search files..."
+              className="w-full bg-black border border-zinc-800 rounded pl-6 pr-2 py-1 text-[11px] font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-600"
+            />
+          </div>
+
+          {creatingMode && (
+            <div className="flex items-center gap-1">
+              <input
+                autoFocus
+                value={newPathInput}
+                onChange={(e) => setNewPathInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void submitCreate();
+                  if (e.key === "Escape") setCreatingMode(null);
+                }}
+                placeholder={creatingMode === "folder" ? "dir/name" : "dir/file.ts"}
+                className="flex-1 bg-black border border-zinc-600 rounded px-2 py-1 text-[11px] font-mono text-white outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void submitCreate()}
+                className="px-2 py-1 rounded bg-white text-black text-[10px] font-semibold cursor-pointer"
+              >
+                Add
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      <div className="px-2 py-1.5 border-b border-zinc-900">
-        <div className="relative flex items-center">
-          <Search className="w-3 h-3 text-zinc-600 absolute left-2" />
-          <input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter files..."
-            className="w-full bg-black border border-zinc-800 rounded pl-6 pr-2 py-1 text-[11px] text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-600"
-          />
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5 font-mono text-[11px]">
-        {!activeWorkspaceId && (
-          <div className="p-3 text-zinc-600 font-sans text-xs">Select or add a workspace folder above.</div>
+      <div ref={containerRef} className="flex-1 overflow-hidden">
+        {!activeWorkspaceId ? (
+          <div className="p-4 text-[11px] text-zinc-600 text-center">Select a workspace to browse files.</div>
+        ) : (
+          <Tree<ExplorerNode>
+            key={`${activeWorkspaceId}-${query.trim() ? "search" : "tree"}`}
+            ref={treeRef}
+            data={nodes}
+            width={size.width}
+            height={size.height}
+            rowHeight={26}
+            indent={14}
+            overscanCount={8}
+            openByDefault={Boolean(query.trim())}
+            disableDrag
+            disableDrop
+            onToggle={(id) => void loadChildren(id)}
+            onActivate={(node) => {
+              if (!node.data.isDir) openFileInEditor(node.id);
+            }}
+            onRename={({ id, name }) => renameEntry(id, name)}
+          >
+            {NodeRenderer}
+          </Tree>
         )}
-        {activeWorkspaceId && isLoading && (
-          <div className="p-2 text-zinc-500 font-sans">Scanning workspace tree...</div>
-        )}
-        {tree.map((node) => {
-          const depth = Math.min(node.path.split("/").length - 1, 5);
-          const isSelected = !node.is_dir && activeFilePath === node.path;
-          return (
-            <button
-              key={node.path}
-              onClick={() => !node.is_dir && openFileInEditor(node.path)}
-              style={{ paddingLeft: `${8 + depth * 10}px` }}
-              className={cn(
-                "w-full text-left py-1 pr-2 rounded flex items-center gap-1.5 truncate transition",
-                node.is_dir
-                  ? "text-zinc-400 cursor-default"
-                  : isSelected
-                    ? "bg-zinc-800 text-white cursor-pointer"
-                    : "text-zinc-300 hover:bg-zinc-900 hover:text-white cursor-pointer"
-              )}
-              title={node.path}
-            >
-              {node.is_dir ? (
-                <Folder className="w-3 h-3 text-zinc-500 flex-shrink-0" />
-              ) : (
-                <FileCode className="w-3 h-3 text-zinc-400 flex-shrink-0" />
-              )}
-              <span className="truncate">{node.name}</span>
-            </button>
-          );
-        })}
       </div>
     </div>
   );

@@ -11,12 +11,13 @@ from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.application.quality.quality_gate import QualityGateService
 from aria.application.services.conversation_service import ConversationService
 from aria.application.services.mission_service import MissionService
-from aria.domain.events import DomainEvent
+from aria.domain.events import DomainEvent, EventKind
 from aria.infrastructure.acp.antigravity_adapter import AntigravityACPAdapter
 from aria.infrastructure.android.android_toolkit import AndroidAndStackVerifier
 from aria.infrastructure.config.settings import Settings, get_settings
 from aria.infrastructure.git.worktree_manager import GitWorktreeManager
 from aria.infrastructure.llm.zero_cost_router import ZeroCostLLMRouter
+from aria.infrastructure.mcp.mcp_registry import MCPRegistry
 from aria.infrastructure.persistence.conversation_repo import PostgresConversationRepo
 from aria.infrastructure.persistence.database import DatabaseManager
 from aria.infrastructure.persistence.mission_repo import PostgresMissionRepo
@@ -42,7 +43,8 @@ class LiveEventBus:
         self._clients.discard(ws)
 
     async def publish(self, event: DomainEvent) -> None:
-        await self._repo.append_event(event)
+        if event.kind != EventKind.MESSAGE_DELTA:
+            await self._repo.append_event(event)
         msg: dict[str, Any] = {
             "mission_id": event.mission_id,
             "kind": event.kind.value,
@@ -74,7 +76,8 @@ class AppContainer:
         self.telemetry = OTelPostgresRecorder(self.db.session_factory)
         self.event_bus = LiveEventBus(self.mission_repo)
 
-        self.acp_gateway = AntigravityACPAdapter(self.settings)
+        self.mcp_registry = MCPRegistry(self.settings.mcp_config_path)
+        self.acp_gateway = AntigravityACPAdapter(self.settings, mcp_registry=self.mcp_registry)
         self.llm_router = ZeroCostLLMRouter(self.settings)
         self.verifier = AndroidAndStackVerifier()
         self.worktrees = GitWorktreeManager(self.settings.worktree_folder_name)
@@ -112,12 +115,14 @@ class AppContainer:
             strategy=self.strategy,
             orchestrator=orchestrator,
             event_bus=self.event_bus,
+            convs=self.conversation_repo,
         )
         self.conversation_service = ConversationService(
             convs=self.conversation_repo,
             missions=self.mission_service,
             workspaces=self.worktrees,
         )
+        await self.mission_service.reconcile_orphaned_missions()
 
     async def shutdown(self) -> None:
         if self.mission_service is not None:

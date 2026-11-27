@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Bot, FileDiff, ShieldAlert, Terminal } from "lucide-react";
+import { Activity, Bot, FileDiff, KeyRound, ShieldAlert, Terminal } from "lucide-react";
 import { useEffect } from "react";
 import { type ControlTab, useControlStore } from "@/entities/control-plane/store";
 import { FleetPanel } from "@/features/agent-fleet/FleetPanel";
@@ -10,8 +10,9 @@ import { ContextObservabilityPanel } from "@/features/context-inspector/ContextO
 import { ConversationPanel } from "@/features/conversation-stream/ConversationPanel";
 import { DiffPanel } from "@/features/diff-center/DiffPanel";
 import { WorkspaceSidebar } from "@/features/workspace-sidebar/WorkspaceSidebar";
-import { ariaApi, createEventSocket } from "@/shared/api/client";
+import { ariaApi, createEventSocket, registerAuthHandler } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
+import { TokenPromptModal } from "@/shared/ui/TokenPromptModal";
 
 const TABS: Array<{ id: ControlTab; label: string; icon: typeof Terminal }> = [
   { id: "stream", label: "Conversation", icon: Terminal },
@@ -23,7 +24,8 @@ const TABS: Array<{ id: ControlTab; label: string; icon: typeof Terminal }> = [
 
 export default function ControlCenterPage() {
   const qc = useQueryClient();
-  const { activeTab, setTab, pushEvent } = useControlStore();
+  const { activeTab, setTab, pushEvent, wsStatus, setWsStatus, authModalOpen, setAuthModalOpen } =
+    useControlStore();
 
   const { data: approvals = [] } = useQuery({
     queryKey: ["approvals"],
@@ -32,31 +34,56 @@ export default function ControlCenterPage() {
   });
 
   useEffect(() => {
-    const close = createEventSocket((ev) => {
-      pushEvent(ev);
-      if (
-        ev.kind === "mission_completed" ||
-        ev.kind === "mission_failed" ||
-        ev.kind === "approval_required" ||
-        ev.kind === "approval_resolved"
-      ) {
-        qc.invalidateQueries({ queryKey: ["missions"] });
-        qc.invalidateQueries({ queryKey: ["messages"] });
-        qc.invalidateQueries({ queryKey: ["conversations"] });
-        qc.invalidateQueries({ queryKey: ["diffs"] });
-        qc.invalidateQueries({ queryKey: ["approvals"] });
+    registerAuthHandler(() => setAuthModalOpen(true));
+    let wasReconnecting = false;
+    const close = createEventSocket(
+      (ev) => {
+        pushEvent(ev);
+        if (
+          ev.kind === "worktree_ready" ||
+          ev.kind === "mission_completed" ||
+          ev.kind === "mission_failed" ||
+          ev.kind === "approval_required" ||
+          ev.kind === "approval_resolved"
+        ) {
+          qc.invalidateQueries({ queryKey: ["missions"] });
+          qc.invalidateQueries({ queryKey: ["mission-events", ev.mission_id] });
+          qc.invalidateQueries({ queryKey: ["messages"] });
+          qc.invalidateQueries({ queryKey: ["conversations"] });
+          qc.invalidateQueries({ queryKey: ["diffs"] });
+          qc.invalidateQueries({ queryKey: ["approvals"] });
+        }
+      },
+      (status) => {
+        setWsStatus(status);
+        if (status === "reconnecting") wasReconnecting = true;
+        if (status === "connected" && wasReconnecting) {
+          wasReconnecting = false;
+          qc.invalidateQueries();
+        }
       }
-    });
+    );
     return close;
-  }, [pushEvent, qc]);
+  }, [pushEvent, qc, setAuthModalOpen, setWsStatus]);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#050505] text-zinc-100 overflow-hidden">
       <header className="h-11 px-4 border-b border-zinc-800/80 bg-[#08080a] flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3">
-          <div className="w-2 h-2 rounded-full bg-emerald-400" />
+          <div
+            className={cn(
+              "w-2 h-2 rounded-full",
+              wsStatus === "connected"
+                ? "bg-emerald-400"
+                : wsStatus === "reconnecting"
+                  ? "bg-amber-400 animate-pulse"
+                  : "bg-zinc-500"
+            )}
+          />
           <span className="text-xs font-bold tracking-widest uppercase">A.R.I.A.</span>
-          <span className="text-[11px] font-mono text-zinc-500">Workspace Control Plane · $0</span>
+          <span className="text-[11px] font-mono text-zinc-500">
+            Workspace Control Plane · $0 · {wsStatus}
+          </span>
         </div>
 
         <nav className="flex items-center gap-1">
@@ -82,8 +109,20 @@ export default function ControlCenterPage() {
               </button>
             );
           })}
+          <button
+            onClick={() => setAuthModalOpen(true)}
+            title="Configure API Access Token"
+            className="ml-1 px-2 py-1.5 rounded-md text-xs text-zinc-400 hover:text-white hover:bg-zinc-800/70 transition cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+          </button>
         </nav>
       </header>
+      <TokenPromptModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSaved={() => qc.invalidateQueries()}
+      />
 
       <main className="flex-1 flex overflow-hidden">
         <WorkspaceSidebar />

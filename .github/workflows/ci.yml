@@ -1,0 +1,94 @@
+name: A.R.I.A. CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Architecture & file size gate
+        run: uv run python ../../.openspec/tools/validate_architecture.py
+      - name: Ruff lint
+        run: uv run ruff check src tests
+      - name: Pyright strict typecheck
+        run: uv run pyright
+      - name: Pytest suite
+        run: uv run pytest
+
+  postgres-smoke:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: aria
+          POSTGRES_PASSWORD: aria_ci_password
+          POSTGRES_DB: aria
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aria -d aria"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      ARIA_DATABASE_URL: postgresql://aria:aria_ci_password@127.0.0.1:5432/aria
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Run Alembic migrations & schema check
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Verify live /health/ready probe
+        run: |
+          uv run python -c "
+          from fastapi.testclient import TestClient
+          from aria.presentation.main import create_app
+          with TestClient(create_app()) as client:
+              r = client.get('/health/ready')
+              assert r.status_code == 200, r.text
+              assert r.json()['status'] == 'ready', r.json()
+          "
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: ESLint
+        run: npm run lint
+      - name: Vitest unit tests
+        run: npm test
+      - name: Next.js production build
+        run: npm run build

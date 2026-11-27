@@ -3,8 +3,9 @@
 from dataclasses import asdict
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 
+from aria.presentation.auth import verify_ws_token
 from aria.presentation.container import AppContainer
 from aria.presentation.schemas import ApprovalDecisionRequest
 
@@ -51,9 +52,11 @@ async def get_agent_fleet(request: Request) -> dict[str, Any]:
     c = _container(request)
     acp_caps = await c.acp_gateway.discover()
     android_info = await c.verifier.android_status()
+    mcp_servers = await c.mcp_registry.list_servers()
     return {
         "acp_agents": [asdict(acp_caps)],
         "llm_providers": c.llm_router.provider_status(),
+        "mcp_servers": mcp_servers,
         "toolchains": {"android_cli": android_info},
     }
 
@@ -68,6 +71,9 @@ async def get_otel_spans(
 
 @router.websocket("/ws/events")
 async def websocket_events(websocket: WebSocket) -> None:
+    if not await verify_ws_token(websocket):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
     await websocket.accept()
     c: AppContainer = websocket.app.state.container
     c.event_bus.connect(websocket)

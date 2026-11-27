@@ -23,6 +23,7 @@ dependencies = [
     "tree-sitter>=0.23.0",
     "tree-sitter-language-pack>=0.6.0",
     "asyncpg>=0.32.0",
+    "edge-tts>=7.3.1",
 ]
 
 [dependency-groups]

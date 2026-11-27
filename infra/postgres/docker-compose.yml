@@ -5,11 +5,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-aria}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aria_dev_pgvector_2026}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aria_local_dev}
       POSTGRES_DB: ${POSTGRES_DB:-aria}
     ports:
-      - "${BIND_HOST:-100.82.171.21}:5433:5432"
-      - "127.0.0.1:5433:5432"
+      - "${BIND_HOST:-127.0.0.1}:5433:5432"
     volumes:
       - aria_pgdata:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro

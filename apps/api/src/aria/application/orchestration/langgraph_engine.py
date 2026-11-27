@@ -1,4 +1,4 @@
-"""Stateful LangGraph orchestration engine with PostgreSQL checkpointing and interrupt() gates."""
+"""Stateful LangGraph orchestration engine with self-healing verify loop & review node."""
 
 import logging
 import time
@@ -11,6 +11,12 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from aria.application.context.context_engine import ContextEngine
+from aria.application.orchestration.graph_nodes import (
+    build_execution_prompt,
+    build_review_prompt,
+    manifest_to_payload,
+    select_execution_role,
+)
 from aria.application.orchestration.graph_state import MissionGraphState
 from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.application.quality.quality_gate import QualityGateService
@@ -31,6 +37,13 @@ logger = logging.getLogger("aria.langgraph")
 
 def _route_after_approval(state: MissionGraphState) -> str:
     return "execute" if state.get("approved", True) else END
+
+
+def _route_after_verify(state: MissionGraphState) -> str:
+    failed = not state.get("quality_passed", True)
+    if failed and state.get("retry_count", 0) < state.get("max_retries", 2):
+        return "execute"
+    return "review"
 
 
 class LangGraphOrchestrator:
@@ -63,126 +76,99 @@ class LangGraphOrchestrator:
         self._graph = self._build_graph().compile(checkpointer=checkpointer)
 
     def _build_graph(self) -> StateGraph[MissionGraphState]:
-        builder: StateGraph[MissionGraphState] = StateGraph(MissionGraphState)
-        builder.add_node("plan", self._plan_node)
-        builder.add_node("context", self._context_node)
-        builder.add_node("approval_gate", self._approval_gate_node)
-        builder.add_node("execute", self._execute_node)
-        builder.add_node("verify", self._verify_node)
+        g: StateGraph[MissionGraphState] = StateGraph(MissionGraphState)
+        for name, fn in [
+            ("plan", self._plan_node),
+            ("context", self._context_node),
+            ("approval_gate", self._approval_gate_node),
+            ("execute", self._execute_node),
+            ("verify", self._verify_node),
+            ("review", self._review_node),
+        ]:
+            g.add_node(name, fn)
+        g.add_edge(START, "plan")
+        g.add_edge("plan", "context")
+        g.add_edge("context", "approval_gate")
+        g.add_conditional_edges("approval_gate", _route_after_approval, {"execute": "execute", END: END})
+        g.add_edge("execute", "verify")
+        g.add_conditional_edges("verify", _route_after_verify, {"execute": "execute", "review": "review"})
+        g.add_edge("review", END)
+        return g
 
-        builder.add_edge(START, "plan")
-        builder.add_edge("plan", "context")
-        builder.add_edge("context", "approval_gate")
-        builder.add_conditional_edges(
-            "approval_gate", _route_after_approval, {"execute": "execute", END: END}
-        )
-        builder.add_edge("execute", "verify")
-        builder.add_edge("verify", END)
-        return builder
+    async def _emit(
+        self, msn: str, kind: EventKind, payload: dict[str, Any], role: str | None = None
+    ) -> None:
+        await self._bus.publish(DomainEvent(mission_id=msn, kind=kind, agent_role=role, payload=payload))
+
+    async def _span(self, msn: str, name: str, attrs: dict[str, Any], t0: float) -> None:
+        await self._telemetry.record_span(msn, name, attrs, (time.perf_counter() - t0) * 1000)
 
     async def _plan_node(self, state: MissionGraphState) -> dict[str, Any]:
-        t0 = time.perf_counter()
-        mode = ExecutionMode(state["mode"])
+        t0, mode = time.perf_counter(), ExecutionMode(state["mode"])
         roles = self._strategy.select_roles(state["objective"], mode)
         steps = await self._strategy.draft_plan(state["objective"], "", mode)
-        await self._bus.publish(
-            DomainEvent(
-                mission_id=state["mission_id"],
-                kind=EventKind.PLAN_CREATED,
-                payload={"mode": mode.value, "steps": steps, "roles": [r.value for r in roles]},
-            )
+        await self._emit(
+            state["mission_id"],
+            EventKind.PLAN_CREATED,
+            {"mode": mode.value, "steps": steps, "roles": [r.value for r in roles]},
         )
-        await self._telemetry.record_span(
-            state["mission_id"], "graph.plan", {"mode": mode.value}, (time.perf_counter() - t0) * 1000
-        )
+        await self._span(state["mission_id"], "graph.plan", {"mode": mode.value}, t0)
         return {"plan_steps": steps}
 
     async def _context_node(self, state: MissionGraphState) -> dict[str, Any]:
         t0 = time.perf_counter()
         ctx_text, m = await self._context.build_context(
-            state["mission_id"],
-            state["workspace_id"],
-            Path(state["worktree_path"]),
-            state["objective"],
-            AgentRole.IMPLEMENTER,
+            state["mission_id"], state["workspace_id"], Path(state["worktree_path"]),
+            state["objective"], AgentRole.IMPLEMENTER,
         )
-        payload = {
-            "rules_loaded": list(m.rules_loaded),
-            "repo_map_chars": m.repo_map_chars,
-            "memory_hits": m.memory_hits,
-            "attached_files": list(m.attached_files),
-            "total_chars": m.total_chars,
-            "budget_chars": m.budget_chars,
-        }
-        await self._bus.publish(
-            DomainEvent(mission_id=state["mission_id"], kind=EventKind.CONTEXT_BUILT, payload=payload)
-        )
-        await self._telemetry.record_span(
-            state["mission_id"],
-            "graph.context",
-            {"total_chars": m.total_chars},
-            (time.perf_counter() - t0) * 1000,
-        )
+        payload = manifest_to_payload(m)
+        await self._emit(state["mission_id"], EventKind.CONTEXT_BUILT, payload)
+        await self._span(state["mission_id"], "graph.context", {"total_chars": payload["total_chars"]}, t0)
         return {"context_text": ctx_text}
 
     async def _approval_gate_node(self, state: MissionGraphState) -> dict[str, Any]:
         safety = SafetyPolicyEngine.evaluate_command(state["objective"])
-        needs_gate = state["mode"] == ExecutionMode.MISSION.value or safety.requires_approval
-        if not needs_gate:
+        if state["mode"] != ExecutionMode.MISSION.value and not safety.requires_approval:
             return {"approved": True}
-
         apr_id = f"apr-{state['mission_id']}-plan"
-        existing = await self._approvals.get_approval(apr_id)
-        if existing is None:
+        if await self._approvals.get_approval(apr_id) is None:
+            details = {
+                "steps": state["plan_steps"],
+                "reason": safety.reason,
+                "worktree": state["worktree_path"],
+            }
             req = ApprovalRequest(
                 id=apr_id,
                 mission_id=state["mission_id"],
                 action_type="mission_plan_execution",
                 title="Approve execution plan before modifying isolated worktree",
-                details={
-                    "steps": state["plan_steps"],
-                    "reason": safety.reason,
-                    "worktree": state["worktree_path"],
-                },
+                details=details,
                 risk_level=safety.risk_level if safety.requires_approval else "medium",
                 status=ApprovalStatus.PENDING,
             )
             await self._approvals.create_approval(req)
-            await self._bus.publish(
-                DomainEvent(
-                    mission_id=state["mission_id"],
-                    kind=EventKind.APPROVAL_REQUIRED,
-                    payload={"approval_id": req.id, "title": req.title, "details": req.details},
-                )
+            await self._emit(
+                state["mission_id"],
+                EventKind.APPROVAL_REQUIRED,
+                {"approval_id": req.id, "title": req.title, "details": req.details},
             )
         decision = interrupt({"approval_id": apr_id, "title": "Approve execution plan"})
-        approved = bool(decision.get("approved", False)) if isinstance(decision, dict) else bool(decision)
-        return {"approved": approved, "agent_output": "" if approved else "Rejected at human approval gate."}
+        ok = bool(decision.get("approved", False)) if isinstance(decision, dict) else bool(decision)
+        return {"approved": ok, "agent_output": "" if ok else "Rejected at human approval gate."}
 
     async def _execute_node(self, state: MissionGraphState) -> dict[str, Any]:
-        t0 = time.perf_counter()
-        low = state["objective"].lower()
-        role = AgentRole.ANDROID_SPECIALIST if "android" in low else AgentRole.IMPLEMENTER
-        await self._bus.publish(
-            DomainEvent(
-                mission_id=state["mission_id"],
-                kind=EventKind.AGENT_STARTED,
-                agent_role=role.value,
-                payload={"worktree": state["worktree_path"]},
-            )
+        t0, role = time.perf_counter(), select_execution_role(state["objective"])
+        await self._emit(
+            state["mission_id"],
+            EventKind.AGENT_STARTED,
+            {"worktree": state["worktree_path"], "retry": state.get("retry_count", 0)},
+            role=role.value,
         )
-        steps_txt = "\n".join(f"- {s}" for s in state["plan_steps"])
-        hist = state.get("conversation_history", "").strip()
-        hist_block = f"\n\nPrior Conversation Turns:\n{hist}" if hist else ""
-        prompt = (
-            f"Objective: {state['objective']}\n\nPlan:\n{steps_txt}"
-            f"{hist_block}\n\nContext:\n{state['context_text']}"
-        )
+        prompt = build_execution_prompt(state)
         caps = await self._agent.discover()
         if caps.available:
             sid = await self._agent.start_session(Path(state["worktree_path"]), role)
             try:
-
                 async def _perm(req: ApprovalRequest) -> bool:
                     return await self._wait_permission(req) if self._wait_permission else False
 
@@ -192,32 +178,34 @@ class LangGraphOrchestrator:
             finally:
                 await self._agent.close_session(sid)
             if res.success:
-                ms = (time.perf_counter() - t0) * 1000
-                await self._telemetry.record_span(
-                    state["mission_id"], "graph.execute.acp", {"role": role.value}, ms
-                )
+                await self._span(state["mission_id"], "graph.execute.acp", {"role": role.value}, t0)
                 return {"agent_output": res.content, "files_modified": list(res.files_modified)}
 
-        sys_prompt = (
-            f"You are A.R.I.A. {role.value} on {state['worktree_path']}. Provide concrete code & analysis."
-        )
-        llm_res = await self._llm.complete(system=sys_prompt, prompt=prompt, role=role)
-        span_attrs = {"provider": llm_res.get("provider"), "model": llm_res.get("model")}
-        await self._telemetry.record_span(
-            state["mission_id"], "graph.execute.llm", span_attrs, (time.perf_counter() - t0) * 1000
-        )
+        sys_p = f"You are A.R.I.A. {role.value} on {state['worktree_path']}. Provide concrete code."
+        llm_res = await self._llm.complete(system=sys_p, prompt=prompt, role=role)
+        attrs = {"provider": llm_res.get("provider"), "model": llm_res.get("model")}
+        await self._span(state["mission_id"], "graph.execute.llm", attrs, t0)
         return {"agent_output": str(llm_res.get("content", "")), "files_modified": []}
 
     async def _verify_node(self, state: MissionGraphState) -> dict[str, Any]:
         t0 = time.perf_counter()
         verdict = await self._quality.evaluate(Path(state["worktree_path"]), state["objective"])
         payload = {"passed": verdict.passed, "checks": list(verdict.checks_run), "summary": verdict.summary}
-        await self._bus.publish(
-            DomainEvent(mission_id=state["mission_id"], kind=EventKind.QUALITY_CHECKED, payload=payload)
-        )
-        await self._telemetry.record_span(
-            state["mission_id"], "graph.verify", {"passed": verdict.passed}, (time.perf_counter() - t0) * 1000
-        )
+        await self._emit(state["mission_id"], EventKind.QUALITY_CHECKED, payload)
+        await self._span(state["mission_id"], "graph.verify", {"passed": verdict.passed}, t0)
+        retries, max_r = state.get("retry_count", 0), state.get("max_retries", 2)
+        if not verdict.passed and retries < max_r:
+            await self._emit(
+                state["mission_id"],
+                EventKind.QUALITY_RETRY,
+                {"attempt": retries + 1, "max_retries": max_r, "summary": verdict.summary},
+            )
+            return {
+                "quality_passed": False,
+                "quality_summary": verdict.summary,
+                "retry_count": retries + 1,
+                "verify_feedback": verdict.summary,
+            }
         if verdict.passed and self._memory and state.get("agent_output"):
             await self._memory.save_finding(
                 state["workspace_id"],
@@ -225,7 +213,28 @@ class LangGraphOrchestrator:
                 content=verdict.summary,
                 tags=(state["mode"], "verified"),
             )
-        return {"quality_passed": verdict.passed, "quality_summary": verdict.summary}
+        return {"quality_passed": verdict.passed, "quality_summary": verdict.summary, "verify_feedback": ""}
+
+    async def _review_node(self, state: MissionGraphState) -> dict[str, Any]:
+        if state["mode"] != ExecutionMode.MISSION.value:
+            return {"review_notes": ""}
+        t0 = time.perf_counter()
+        sys_p = "You are A.R.I.A. Code Reviewer. Summarize risks, edge cases, and readiness concisely."
+        try:
+            res = await self._llm.complete(
+                system=sys_p, prompt=build_review_prompt(state), role=AgentRole.CODE_REVIEWER
+            )
+            notes = str(res.get("content", ""))
+        except Exception as exc:
+            notes = f"Reviewer skipped: {exc}"
+        await self._emit(
+            state["mission_id"],
+            EventKind.REVIEW_COMPLETED,
+            {"notes": notes[:500]},
+            role=AgentRole.CODE_REVIEWER.value,
+        )
+        await self._span(state["mission_id"], "graph.review", {"has_notes": bool(notes)}, t0)
+        return {"review_notes": notes}
 
     async def run(self, initial: MissionGraphState) -> tuple[dict[str, Any], bool]:
         cfg: RunnableConfig = {"configurable": {"thread_id": initial["mission_id"]}}

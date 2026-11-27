@@ -43,6 +43,30 @@ export function WorkspaceSidebar() {
     if (!activeWorkspaceId && firstWs) setWorkspace(firstWs.id);
   }, [activeWorkspaceId, setWorkspace, workspaces]);
 
+  const handleWorkspaceReady = async (ws: Workspace) => {
+    qc.setQueryData<Workspace[]>(["workspaces"], (prev = []) => {
+      const filtered = prev.filter((item) => item.id !== ws.id && item.path !== ws.path);
+      return [...filtered, ws].sort((a, b) => a.name.localeCompare(b.name));
+    });
+    await qc.invalidateQueries({ queryKey: ["workspaces"] });
+    setCollapsed((prev) => ({ ...prev, [ws.id]: false }));
+    try {
+      const existing = await ariaApi.listConversations(ws.id);
+      const firstConv = existing[0];
+      if (firstConv) {
+        qc.setQueryData(["conversations", ws.id], existing);
+        setConversation(ws.id, firstConv.id);
+        return;
+      }
+      const conv = await ariaApi.createConversation(ws.id, "New Thread");
+      qc.setQueryData<Conversation[]>(["conversations", ws.id], [conv]);
+      await qc.invalidateQueries({ queryKey: ["conversations", ws.id] });
+      setConversation(ws.id, conv.id);
+    } catch {
+      setWorkspace(ws.id);
+    }
+  };
+
   const createConvMut = useMutation({
     mutationFn: (wsId: string) => ariaApi.createConversation(wsId, "New Thread"),
     onSuccess: (conv) => {
@@ -71,7 +95,7 @@ export function WorkspaceSidebar() {
   return (
     <>
       <aside className="w-80 border-r border-zinc-800/80 bg-[#08080a] flex flex-col h-full select-none">
-        <div className="max-h-[54%] flex flex-col min-h-40">
+        <div className="max-h-[48%] flex flex-col min-h-36">
           <div className="px-3 py-2 border-b border-zinc-800/80 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               Workspaces & Threads
@@ -80,20 +104,15 @@ export function WorkspaceSidebar() {
               onClick={() => setModalOpen(true)}
               className="px-2 py-0.5 rounded border border-zinc-800 bg-zinc-950 hover:bg-zinc-800 text-zinc-200 text-[11px] flex items-center gap-1 cursor-pointer"
             >
-              <FolderPlus className="w-3 h-3" /> Add Folder
+              <FolderPlus className="w-3 h-3" /> + Add
             </button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-1.5 space-y-1.5">
             {!workspaces.length && (
-              <div className="p-4 text-center space-y-2">
-                <p className="text-xs text-zinc-500">No workspace folders registered.</p>
-                <button
-                  onClick={() => setModalOpen(true)}
-                  className="w-full py-1.5 rounded bg-white text-black text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
-                >
-                  + Open Local Folder / Clone
-                </button>
+              <div className="p-4 text-center text-xs text-zinc-500">
+                No workspace folders yet. Click <span className="text-zinc-300 font-medium">+ Add</span> above
+                to open a local folder or clone a repository.
               </div>
             )}
 
@@ -198,7 +217,11 @@ export function WorkspaceSidebar() {
         <FileExplorerSection />
       </aside>
 
-      <WorkspaceManagerModal open={modalOpen} onClose={() => setModalOpen(false)} />
+      <WorkspaceManagerModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onWorkspaceReady={handleWorkspaceReady}
+      />
     </>
   );
 }

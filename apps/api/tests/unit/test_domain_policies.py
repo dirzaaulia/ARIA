@@ -44,3 +44,50 @@ def test_classify_execution_mode() -> None:
         == ExecutionMode.MISSION
     )
     assert SafetyPolicyEngine.classify_execution_mode("Anything", ExecutionMode.TEAM) == ExecutionMode.TEAM
+
+
+def test_evaluate_acp_tool_auto_approves_read_only_compound_commands() -> None:
+    cmd = (
+        "git status; git log -n 10 --oneline; "
+        "Get-ChildItem -Recurse -Depth 4 -Name | Select-Object -First 200"
+    )
+    res = SafetyPolicyEngine.evaluate_acp_tool("execute", title=cmd, command=cmd)
+    assert res.allowed is True
+    assert res.requires_approval is False
+
+    wrapped = SafetyPolicyEngine.evaluate_acp_tool(
+        "execute", command='powershell -Command "git diff --stat"'
+    )
+    assert wrapped.allowed is True
+    assert wrapped.requires_approval is False
+
+    read_tool = SafetyPolicyEngine.evaluate_acp_tool("read", title="Read README.md")
+    assert read_tool.allowed is True
+    assert read_tool.requires_approval is False
+
+
+def test_evaluate_acp_tool_requires_approval_for_mutations_and_external_edits() -> None:
+    dangerous_cmds = (
+        "git push origin main",
+        "Remove-Item foo.txt",
+        "npm install react-arborist",
+        "find . -delete",
+    )
+    for dangerous in dangerous_cmds:
+        res = SafetyPolicyEngine.evaluate_acp_tool("execute", command=dangerous)
+        assert res.allowed is True
+        assert res.requires_approval is True, dangerous
+
+    unknown = SafetyPolicyEngine.evaluate_acp_tool("", title="ACP Tool Permission")
+    assert unknown.allowed is True
+    assert unknown.requires_approval is True
+
+    in_ws = SafetyPolicyEngine.evaluate_acp_tool(
+        "edit", file_path="D:/Projects/ARIA/README.md", workspace_root="D:/Projects/ARIA"
+    )
+    assert in_ws.requires_approval is False
+
+    out_ws = SafetyPolicyEngine.evaluate_acp_tool(
+        "edit", file_path="C:/Windows/System32/drivers/etc/hosts", workspace_root="D:/Projects/ARIA"
+    )
+    assert out_ws.requires_approval is True
