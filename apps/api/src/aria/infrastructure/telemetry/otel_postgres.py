@@ -6,6 +6,7 @@ from typing import Any
 
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -17,7 +18,7 @@ _otel_tracer = trace.get_tracer("aria.control_plane")
 
 
 class OTelPostgresRecorder:
-    """Implements TelemetryPort by recording OTel spans into PostgreSQL."""
+    """Implements TelemetryPort by creating real OTel spans and persisting them to PostgreSQL."""
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sf = session_factory
@@ -34,6 +35,22 @@ class OTelPostgresRecorder:
         duration_ms: float,
         status: str = "ok",
     ) -> None:
+        with _otel_tracer.start_as_current_span(name) as span:
+            span.set_attribute("aria.mission_id", mission_id)
+            for k, v in attributes.items():
+                if isinstance(v, (str, bool, int, float)):
+                    span.set_attribute(f"aria.{k}", v)
+            if status != "ok":
+                span.set_status(Status(StatusCode.ERROR, status))
+            ctx = span.get_span_context()
+            enriched = {
+                **attributes,
+                "_otel": {
+                    "trace_id": format(ctx.trace_id, "032x"),
+                    "span_id": format(ctx.span_id, "016x"),
+                },
+            }
+
         span_id = uuid.uuid4().hex[:16]
         async with self._sf() as s:
             s.add(
@@ -43,7 +60,7 @@ class OTelPostgresRecorder:
                     name=name,
                     status=status,
                     duration_ms=max(0, int(duration_ms)),
-                    attributes=attributes,
+                    attributes=enriched,
                     created_at=datetime.now(UTC),
                 )
             )

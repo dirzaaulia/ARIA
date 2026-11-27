@@ -57,16 +57,28 @@ def check_domain_purity() -> list[str]:
     return violations
 
 
+def check_openspec_presence() -> list[str]:
+    errors: list[str] = []
+    cfg = ROOT / ".openspec" / "config.yaml"
+    specs_dir = ROOT / ".openspec" / "specs"
+    if not cfg.is_file():
+        errors.append("Missing .openspec/config.yaml")
+    if not specs_dir.is_dir() or not any(specs_dir.glob("*.md")):
+        errors.append("Missing OpenSpec specifications in .openspec/specs/*.md")
+    return errors
+
+
 def main() -> int:
     line_errors = check_line_limits()
     purity_errors = check_domain_purity()
-    all_errors = line_errors + purity_errors
+    spec_errors = check_openspec_presence()
+    all_errors = line_errors + purity_errors + spec_errors
     if all_errors:
         print("ARCHITECTURE VALIDATION FAILED:")
         for err in all_errors:
             print(f"  - {err}")
         return 1
-    print("OK: All source files < 250 lines and domain/ layer is 100% pure.")
+    print("OK: All source files < 250 lines, domain/ 100% pure, and OpenSpec specs present.")
     return 0
 
 

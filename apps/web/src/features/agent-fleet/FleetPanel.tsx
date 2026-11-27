@@ -2,14 +2,21 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Bot, Cpu, Smartphone } from "lucide-react";
+import { useState } from "react";
 import { ariaApi } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
 
 export function FleetPanel() {
+  const [selectedMcp, setSelectedMcp] = useState<string | null>(null);
   const { data: fleet } = useQuery({
     queryKey: ["fleet"],
     queryFn: ariaApi.getFleet,
     refetchInterval: 15000,
+  });
+  const { data: mcpTools = [], isFetching: toolsLoading } = useQuery({
+    queryKey: ["mcp-tools", selectedMcp],
+    queryFn: () => ariaApi.getMcpServerTools(selectedMcp!),
+    enabled: Boolean(selectedMcp),
   });
 
   if (!fleet) return <div className="p-6 text-xs text-zinc-500">Probing agent fleet...</div>;
@@ -86,11 +93,40 @@ export function FleetPanel() {
         {fleet.mcp_servers && fleet.mcp_servers.length > 0 ? (
           <div className="space-y-1.5">
             {fleet.mcp_servers.map((srv) => (
-              <div key={srv.name} className="p-2.5 rounded bg-black border border-zinc-900 flex justify-between text-xs font-mono">
-                <span className="text-zinc-200">{srv.name}</span>
-                <span className={srv.enabled ? "text-emerald-400" : "text-zinc-600"}>
-                  {srv.enabled ? srv.command : "disabled"}
-                </span>
+              <div key={srv.name} className="p-2.5 rounded bg-black border border-zinc-900 space-y-2 text-xs font-mono">
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-200">{srv.name}</span>
+                  <div className="flex items-center gap-2">
+                    <span className={srv.enabled ? "text-emerald-400" : "text-zinc-600"}>
+                      {srv.enabled ? srv.command : "disabled"}
+                    </span>
+                    {srv.enabled && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMcp(selectedMcp === srv.name ? null : srv.name)}
+                        className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-[10px] cursor-pointer"
+                      >
+                        {selectedMcp === srv.name ? "Hide Tools" : "Inspect Tools"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {selectedMcp === srv.name && (
+                  <div className="pl-2 border-l border-zinc-800 space-y-1 text-[11px] text-zinc-400">
+                    {toolsLoading ? (
+                      <div>Loading MCP tools...</div>
+                    ) : mcpTools.length > 0 ? (
+                      mcpTools.map((t) => (
+                        <div key={t.name}>
+                          <span className="text-sky-400">{t.name}</span>
+                          {t.description && <span className="text-zinc-500"> — {t.description}</span>}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-zinc-600">No tools reported.</div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

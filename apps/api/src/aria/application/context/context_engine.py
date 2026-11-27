@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from aria.application.context.ast_mapper import extract_ast_symbols
 from aria.domain.entities import AgentRole, ContextSlice
 from aria.domain.ports import MemoryStorePort
 
@@ -35,27 +36,7 @@ def build_repo_map(repo_root: Path, max_files: int = 35, max_chars: int = 4000) 
             continue
         scanned += 1
         rel = path.relative_to(repo_root).as_posix()
-        symbols: list[str] = []
-        try:
-            for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines()[:160]:
-                st = raw.strip()
-                if st.startswith(
-                    (
-                        "class ",
-                        "def ",
-                        "async def ",
-                        "interface ",
-                        "fun ",
-                        "object ",
-                        "export function ",
-                        "export class ",
-                    )
-                ):
-                    symbols.append(st.split("{")[0].split(":")[0].strip()[:70])
-                    if len(symbols) >= 6:
-                        break
-        except Exception:
-            pass
+        symbols = extract_ast_symbols(path, max_symbols=6)
         if symbols:
             lines.append(f"- {rel}: {', '.join(symbols)}")
         else:

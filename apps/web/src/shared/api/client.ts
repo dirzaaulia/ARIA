@@ -160,6 +160,10 @@ export const ariaApi = {
       body: JSON.stringify({ approved, note }),
     }),
   getFleet: () => req<AgentFleetResponse>("/api/agents/fleet"),
+  getMcpServerTools: (serverName: string) =>
+    req<Array<{ name: string; description: string }>>(
+      `/api/agents/mcp/${encodeURIComponent(serverName)}/tools`
+    ),
   getSpans: (missionId?: string) =>
     req<OtelSpan[]>(`/api/observability/spans${missionId ? `?mission_id=${missionId}` : ""}`),
   searchMemory: (workspaceId: string, q: string) =>

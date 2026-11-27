@@ -61,6 +61,17 @@ async def get_agent_fleet(request: Request) -> dict[str, Any]:
     }
 
 
+@router.get("/agents/mcp/{server_name}/tools")
+async def get_mcp_server_tools(server_name: str, request: Request) -> list[dict[str, Any]]:
+    c = _container(request)
+    try:
+        return await c.mcp_registry.list_server_tools(server_name)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Failed to query MCP server '{server_name}': {exc}"
+        ) from exc
+
+
 @router.get("/observability/spans")
 async def get_otel_spans(
     request: Request, mission_id: str | None = None, limit: int = 50

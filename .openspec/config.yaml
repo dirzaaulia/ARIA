@@ -1,0 +1,7 @@
+schema: openspec-v1
+project: A.R.I.A.
+description: Local-First Multi-Agent Engineering Control Plane ($0 Clean Architecture)
+specs_dir: .openspec/specs
+changes_dir: .openspec/changes
+validators:
+  - .openspec/tools/validate_architecture.py
