@@ -42,6 +42,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getApiToken();
   const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const res = await fetch(path, {
+    credentials: "include",
     ...init,
     headers: { "Content-Type": "application/json", ...authHeaders, ...(init?.headers ?? {}) },
   });
@@ -161,6 +162,13 @@ export const ariaApi = {
     }),
   getFleet: () => req<AgentFleetResponse>("/api/agents/fleet"),
   getLiveFreeModels: () => req<Record<string, string[]>>("/api/agents/fleet/models"),
+  loginWithSession: (opts: { token?: string; magic_code?: string }) =>
+    req<{ authenticated: boolean }>("/api/auth/session", {
+      method: "POST",
+      body: JSON.stringify(opts),
+    }),
+  logoutSession: () =>
+    req<{ authenticated: boolean }>("/api/auth/session", { method: "DELETE" }),
   issueWsTicket: () => req<{ ticket: string; expires_in: number }>("/api/auth/ws-ticket", { method: "POST" }),
   getMcpServerTools: (serverName: string) =>
     req<Array<{ name: string; description: string }>>(

@@ -1,5 +1,6 @@
 """Dependency container & hybrid Postgres+WebSocket EventBus."""
 
+import logging
 from dataclasses import asdict
 from typing import Any
 
@@ -123,6 +124,12 @@ class AppContainer:
             workspaces=self.worktrees,
         )
         await self.mission_service.reconcile_orphaned_missions()
+        if self.settings.api_token:
+            from aria.presentation.auth import session_auth_store
+
+            code = session_auth_store.issue_magic_code()
+            base = self.settings.public_url.rstrip("/") or "http://localhost:3000"
+            logging.getLogger("aria.auth").info("One-click Magic Login URL: %s/?magic=%s", base, code)
 
     async def shutdown(self) -> None:
         if self.mission_service is not None:

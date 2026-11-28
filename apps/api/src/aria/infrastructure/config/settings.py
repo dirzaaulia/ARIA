@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     api_port: int = 8765
     api_token: str = ""
     require_auth_on_remote: bool = True
+    trusted_proxy_emails: str = ""
+    public_url: str = ""
     cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
     worktree_folder_name: str = ".aria-worktrees"
     embed_model_name: str = "BAAI/bge-small-en-v1.5"

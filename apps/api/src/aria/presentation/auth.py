@@ -1,4 +1,4 @@
-"""Local-first API & WebSocket Bearer token authentication guard + short-lived WS tickets."""
+"""Local-first API & WebSocket auth: HttpOnly session cookie, Trusted Proxy, Bearer & WS ticket."""
 
 import hmac
 import secrets
@@ -7,8 +7,10 @@ import time
 from fastapi import HTTPException, Request, WebSocket, status
 
 from aria.infrastructure.config.settings import Settings
+from aria.presentation.auth_sessions import SessionAuthStore, is_trusted_proxy_ip
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+SESSION_COOKIE_NAME = "aria_session"
 
 
 class WsTicketStore:
@@ -33,6 +35,7 @@ class WsTicketStore:
 
 
 ws_ticket_store = WsTicketStore(ttl_seconds=30.0)
+session_auth_store = SessionAuthStore()
 
 
 def _is_local_request(client_host: str | None, headers: dict[str, str]) -> bool:
@@ -60,11 +63,27 @@ def _resolve_settings(request_or_ws: Request | WebSocket) -> Settings:
     return get_settings()
 
 
+def _matches_trusted_identity(settings: Settings, client_host: str | None, headers: dict[str, str]) -> bool:
+    allowed = {e.strip().lower() for e in settings.trusted_proxy_emails.split(",") if e.strip()}
+    if not allowed or not is_trusted_proxy_ip(client_host):
+        return False
+    lower_hdrs = {k.lower(): v.strip().lower() for k, v in headers.items()}
+    identity = lower_hdrs.get("tailscale-user-login") or lower_hdrs.get(
+        "cf-access-authenticated-user-email", ""
+    )
+    return bool(identity) and identity in allowed
+
+
 async def verify_api_token(request: Request) -> None:
-    """Enforce Bearer auth when ARIA_API_TOKEN is set or request is non-local."""
+    """Enforce session cookie, trusted proxy identity, or Bearer token when remote/configured."""
     settings = _resolve_settings(request)
     headers = dict(request.headers)
     client_host = request.client.host if request.client else None
+
+    if session_auth_store.validate_session(request.cookies.get(SESSION_COOKIE_NAME, "")):
+        return
+    if _matches_trusted_identity(settings, client_host, headers):
+        return
 
     if not settings.api_token:
         if settings.require_auth_on_remote and (
@@ -80,16 +99,21 @@ async def verify_api_token(request: Request) -> None:
     if not _check_token(settings.api_token, token):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing Bearer token",
+            detail="Invalid or missing authentication",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
 
 async def verify_ws_token(websocket: WebSocket) -> bool:
-    """Validate WebSocket via single-use ?ticket=wst-... or Authorization Bearer header."""
+    """Validate WebSocket via HttpOnly session cookie, trusted proxy, ?ticket=, or Bearer."""
     settings = _resolve_settings(websocket)
     headers = dict(websocket.headers)
     client_host = websocket.client.host if websocket.client else None
+
+    if session_auth_store.validate_session(websocket.cookies.get(SESSION_COOKIE_NAME, "")):
+        return True
+    if _matches_trusted_identity(settings, client_host, headers):
+        return True
 
     if not settings.api_token:
         return not (

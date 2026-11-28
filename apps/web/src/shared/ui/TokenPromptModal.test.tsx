@@ -1,14 +1,17 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ariaApi } from "@/shared/api/client";
 import { TokenPromptModal } from "./TokenPromptModal";
 
 describe("TokenPromptModal", () => {
   afterEach(() => {
     cleanup();
     window.localStorage.clear();
+    vi.restoreAllMocks();
   });
 
-  it("saves API token to localStorage and invokes callbacks", () => {
+  it("exchanges token for HttpOnly session cookie and invokes callbacks", async () => {
+    const loginSpy = vi.spyOn(ariaApi, "loginWithSession").mockResolvedValue({ authenticated: true });
     const onClose = vi.fn();
     const onSaved = vi.fn();
 
@@ -18,9 +21,11 @@ describe("TokenPromptModal", () => {
     fireEvent.change(input, { target: { value: "my-secret-token" } });
     fireEvent.click(screen.getByText("Save & Reconnect"));
 
-    expect(window.localStorage.getItem("aria_api_token")).toBe("my-secret-token");
-    expect(onSaved).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(loginSpy).toHaveBeenCalledWith({ token: "my-secret-token" });
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("clears token when Clear Token is clicked", () => {

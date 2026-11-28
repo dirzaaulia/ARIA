@@ -79,3 +79,30 @@ def test_ws_ticket_single_use_and_auth() -> None:
 
     assert ws_ticket_store.consume(ticket) is True
     assert ws_ticket_store.consume(ticket) is False
+
+
+def test_httponly_cookie_and_magic_code_session() -> None:
+    app = _make_test_app(Settings(api_token="secret-123"))
+    client = TestClient(app, raise_server_exceptions=False)
+
+    from aria.presentation.auth import session_auth_store
+
+    code = session_auth_store.issue_magic_code()
+    res = client.post("/api/auth/session", json={"magic_code": code})
+    assert res.status_code == 200
+    assert "aria_session" in res.cookies
+    assert client.get("/api/agents/fleet").status_code == 200
+
+    # Magic code is single-use
+    assert client.post("/api/auth/session", json={"magic_code": code}).status_code == 401
+
+    # Logout revokes session
+    client.delete("/api/auth/session")
+    assert client.get("/api/agents/fleet").status_code == 401
+
+
+def test_trusted_proxy_identity_header() -> None:
+    app = _make_test_app(Settings(api_token="secret-123", trusted_proxy_emails="dev@example.com"))
+    client = TestClient(app, raise_server_exceptions=False)
+    res = client.get("/api/agents/fleet", headers={"Tailscale-User-Login": "dev@example.com"})
+    assert res.status_code == 200

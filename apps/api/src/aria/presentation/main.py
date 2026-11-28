@@ -20,7 +20,14 @@ from aria.presentation.middleware import (
     SlidingWindowRateLimiter,
     security_and_rate_limit_middleware,
 )
-from aria.presentation.routers import conversations, missions, ops, voice, workspaces
+from aria.presentation.routers import (
+    auth_routes,
+    conversations,
+    missions,
+    ops,
+    voice,
+    workspaces,
+)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -66,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             request_id_var.reset(token)
 
+    app.include_router(auth_routes.router)
     auth_deps = [Depends(verify_api_token)]
     for router in (missions.router, conversations.router, workspaces.router, ops.router, voice.router):
         app.include_router(router, dependencies=auth_deps)

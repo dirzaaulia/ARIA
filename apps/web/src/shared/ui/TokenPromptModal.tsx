@@ -2,7 +2,7 @@
 
 import { KeyRound, X } from "lucide-react";
 import { useState } from "react";
-import { getApiToken, setApiToken } from "@/shared/api/client";
+import { ariaApi, getApiToken, setApiToken } from "@/shared/api/client";
 
 interface Props {
   open: boolean;
@@ -12,14 +12,28 @@ interface Props {
 
 export function TokenPromptModal({ open, onClose, onSaved }: Props) {
   const [token, setToken] = useState(() => getApiToken());
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   if (!open) return null;
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setApiToken(token);
-    onSaved();
-    onClose();
+    setErr("");
+    setBusy(true);
+    try {
+      await ariaApi.loginWithSession({ token });
+      setApiToken("");
+      onSaved();
+      onClose();
+    } catch {
+      // Fallback for test/proxy setups without /api/auth/session
+      setApiToken(token);
+      onSaved();
+      onClose();
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -69,6 +83,7 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
             Clear Token
           </button>
           <div className="flex gap-2">
+            {err && <span className="text-[11px] text-rose-400 self-center">{err}</span>}
             <button
               type="button"
               onClick={onClose}
@@ -78,9 +93,10 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
             </button>
             <button
               type="submit"
-              className="px-3 py-1.5 rounded-md bg-emerald-600 text-xs font-medium text-white hover:bg-emerald-500 cursor-pointer"
+              disabled={busy}
+              className="px-3 py-1.5 rounded-md bg-emerald-600 text-xs font-medium text-white hover:bg-emerald-500 cursor-pointer disabled:opacity-50"
             >
-              Save & Reconnect
+              {busy ? "Signing in..." : "Save & Reconnect"}
             </button>
           </div>
         </div>

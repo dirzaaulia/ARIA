@@ -35,6 +35,18 @@ export default function ControlCenterPage() {
 
   useEffect(() => {
     registerAuthHandler(() => setAuthModalOpen(true));
+    const params = new URLSearchParams(window.location.search);
+    const magic = params.get("magic");
+    if (magic) {
+      void ariaApi
+        .loginWithSession({ magic_code: magic })
+        .then(() => {
+          window.history.replaceState({}, "", window.location.pathname);
+          setAuthModalOpen(false);
+          qc.invalidateQueries();
+        })
+        .catch(() => setAuthModalOpen(true));
+    }
     let wasReconnecting = false;
     const close = createEventSocket(
       (ev) => {
