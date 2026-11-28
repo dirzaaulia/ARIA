@@ -4,7 +4,8 @@ import hmac
 import secrets
 import time
 
-from fastapi import HTTPException, Request, WebSocket, status
+from fastapi import HTTPException, WebSocket, status
+from fastapi.requests import HTTPConnection
 
 from aria.infrastructure.config.settings import Settings
 from aria.presentation.auth_sessions import SessionAuthStore, is_trusted_proxy_ip
@@ -54,7 +55,7 @@ def _extract_bearer(auth_header: str) -> str:
     return ""
 
 
-def _resolve_settings(request_or_ws: Request | WebSocket) -> Settings:
+def _resolve_settings(request_or_ws: HTTPConnection) -> Settings:
     container = getattr(request_or_ws.app.state, "container", None)
     if container is not None:
         return container.settings
@@ -74,7 +75,7 @@ def _matches_trusted_identity(settings: Settings, client_host: str | None, heade
     return bool(identity) and identity in allowed
 
 
-async def verify_api_token(request: Request) -> None:
+async def verify_api_token(request: HTTPConnection) -> None:
     """Enforce session cookie, trusted proxy identity, or Bearer token when remote/configured."""
     settings = _resolve_settings(request)
     headers = dict(request.headers)
