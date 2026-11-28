@@ -160,6 +160,7 @@ export const ariaApi = {
       body: JSON.stringify({ approved, note }),
     }),
   getFleet: () => req<AgentFleetResponse>("/api/agents/fleet"),
+  getLiveFreeModels: () => req<Record<string, string[]>>("/api/agents/fleet/models"),
   issueWsTicket: () => req<{ ticket: string; expires_in: number }>("/api/auth/ws-ticket", { method: "POST" }),
   getMcpServerTools: (serverName: string) =>
     req<Array<{ name: string; description: string }>>(

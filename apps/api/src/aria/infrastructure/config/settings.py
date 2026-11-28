@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     openrouter_api_key: str = ""
 
+    # Configurable $0 model fallback chains (comma-separated, newest first)
+    gemini_models: str = "gemini-3.8-flash,gemini-4-hydrogen,gemini-3-flash-preview"
+    groq_models: str = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
+    openrouter_models: str = (
+        "nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free,openrouter/free"
+    )
+
     @property
     def sqlalchemy_async_url(self) -> str:
         if self.database_url.startswith("postgresql://"):

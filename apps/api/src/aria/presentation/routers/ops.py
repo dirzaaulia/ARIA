@@ -61,6 +61,12 @@ async def get_agent_fleet(request: Request) -> dict[str, Any]:
     }
 
 
+@router.get("/agents/fleet/models")
+async def get_live_free_models(request: Request) -> dict[str, list[str]]:
+    c = _container(request)
+    return await c.llm_router.discover_live_free_models()
+
+
 @router.get("/agents/mcp/{server_name}/tools")
 async def get_mcp_server_tools(server_name: str, request: Request) -> list[dict[str, Any]]:
     c = _container(request)

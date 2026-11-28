@@ -8,10 +8,16 @@ import { cn } from "@/shared/lib/utils";
 
 export function FleetPanel() {
   const [selectedMcp, setSelectedMcp] = useState<string | null>(null);
+  const [showCatalog, setShowCatalog] = useState(false);
   const { data: fleet } = useQuery({
     queryKey: ["fleet"],
     queryFn: ariaApi.getFleet,
     refetchInterval: 15000,
+  });
+  const { data: liveCatalog, isFetching: catalogLoading } = useQuery({
+    queryKey: ["fleet-models"],
+    queryFn: ariaApi.getLiveFreeModels,
+    enabled: showCatalog,
   });
   const { data: mcpTools = [], isFetching: toolsLoading } = useQuery({
     queryKey: ["mcp-tools", selectedMcp],
@@ -53,9 +59,32 @@ export function FleetPanel() {
       </section>
 
       <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-          <Cpu className="w-3.5 h-3.5" /> $0 Tier REST LLM Router (Orchestrator & Review)
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+            <Cpu className="w-3.5 h-3.5" /> $0 Tier REST LLM Router (Orchestrator & Review)
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowCatalog((v) => !v)}
+            className="px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-[10px] font-mono text-zinc-300 cursor-pointer"
+          >
+            {showCatalog ? "Hide Live $0 Catalog" : "Discover Live $0 & Stealth"}
+          </button>
+        </div>
+        {showCatalog && (
+          <div className="p-3 rounded bg-black border border-zinc-900 text-[11px] font-mono space-y-1.5">
+            {catalogLoading ? (
+              <div className="text-zinc-500">Querying Gemini, Groq & OpenRouter :free...</div>
+            ) : liveCatalog ? (
+              Object.entries(liveCatalog).map(([prov, models]) => (
+                <div key={prov}>
+                  <span className="text-emerald-400 uppercase">{prov}:</span>{" "}
+                  <span className="text-zinc-400">{models.join(", ") || "none"}</span>
+                </div>
+              ))
+            ) : null}
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
           {fleet.llm_providers.map((p) => (
             <div key={p.id} className="p-3 rounded bg-black border border-zinc-900 space-y-1 text-xs">
