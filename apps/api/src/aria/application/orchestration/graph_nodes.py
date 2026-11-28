@@ -1,7 +1,21 @@
 """Pure orchestration helpers for building execution & review prompts."""
 
 from aria.application.orchestration.graph_state import MissionGraphState
-from aria.domain.entities import AgentRole
+from aria.domain.entities import AgentRole, ApprovalRequest, ApprovalStatus
+from aria.domain.policies import SafetyDecision
+
+
+def route_after_approval(state: MissionGraphState) -> str:
+    return "execute" if state.get("approved", True) else "__end__"
+
+
+def route_after_verify(state: MissionGraphState) -> str:
+    if state["mode"] in ("mission", "team") and not state.get("execution_applied", False):
+        return "review"
+    failed = not state.get("quality_passed", True)
+    if failed and state.get("retry_count", 0) < state.get("max_retries", 2):
+        return "execute"
+    return "review"
 
 
 def select_execution_role(objective: str) -> AgentRole:
@@ -36,6 +50,18 @@ def build_review_prompt(state: MissionGraphState) -> str:
         f"Quality Passed: {state.get('quality_passed', True)}\n"
         f"Quality Summary: {state.get('quality_summary', '')}\n\n"
         f"Agent Output:\n{state.get('agent_output', '')[:3000]}"
+    )
+
+
+def build_plan_approval(state: MissionGraphState, apr_id: str, safety: SafetyDecision) -> ApprovalRequest:
+    return ApprovalRequest(
+        id=apr_id,
+        mission_id=state["mission_id"],
+        action_type="mission_plan_execution",
+        title="Approve execution plan before modifying isolated worktree",
+        details={"steps": state["plan_steps"], "reason": safety.reason, "worktree": state["worktree_path"]},
+        risk_level=safety.risk_level if safety.requires_approval else "medium",
+        status=ApprovalStatus.PENDING,
     )
 
 

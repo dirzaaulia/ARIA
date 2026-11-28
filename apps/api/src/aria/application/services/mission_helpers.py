@@ -27,6 +27,7 @@ def initial_mission_state(mission: Mission, conversation_history: str = "") -> M
         "max_retries": 2,
         "verify_feedback": "",
         "review_notes": "",
+        "execution_applied": False,
     }
 
 

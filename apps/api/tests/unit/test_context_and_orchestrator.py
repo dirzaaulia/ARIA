@@ -197,6 +197,7 @@ async def test_langgraph_mission_interrupt_and_resume(tmp_path: Path) -> None:
         "max_retries": 2,
         "verify_feedback": "",
         "review_notes": "",
+        "execution_applied": False,
     }
     _, interrupted = await orch.run(initial)
     assert interrupted is True

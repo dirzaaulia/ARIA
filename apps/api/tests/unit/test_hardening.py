@@ -188,3 +188,13 @@ def test_get_diff_pair_blocks_path_traversal(tmp_path: Path) -> None:
     mgr = GitWorktreeManager()
     with pytest.raises(PermissionError, match="Path traversal"):
         mgr.get_diff_pair(wt, "../secret.txt")
+
+
+@pytest.mark.asyncio
+async def test_clone_blocks_traversal_and_invalid_schemes(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Invalid repository URL"):
+        await clone_git_repository("file:///etc/passwd", tmp_path)
+    with pytest.raises(ValueError, match="Invalid repository URL"):
+        await clone_git_repository("--upload-pack=evil", tmp_path)
+    with pytest.raises(PermissionError, match="Invalid folder_name"):
+        await clone_git_repository("https://github.com/org/repo.git", tmp_path, folder_name="../escape")

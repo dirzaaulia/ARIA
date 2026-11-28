@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 
-from aria.presentation.auth import verify_ws_token
+from aria.presentation.auth import verify_ws_token, ws_ticket_store
 from aria.presentation.container import AppContainer
 from aria.presentation.schemas import ApprovalDecisionRequest
 
@@ -78,6 +78,11 @@ async def get_otel_spans(
 ) -> list[dict[str, Any]]:
     c = _container(request)
     return await c.telemetry.list_spans(mission_id=mission_id, limit=limit)
+
+
+@router.post("/auth/ws-ticket")
+async def issue_ws_ticket() -> dict[str, Any]:
+    return {"ticket": ws_ticket_store.issue(), "expires_in": 30}
 
 
 @router.websocket("/ws/events")

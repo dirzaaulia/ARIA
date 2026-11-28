@@ -50,4 +50,23 @@ describe("ariaApi client", () => {
     expect(url).toMatch(/\/api\/ws\/events$/);
     if (prev !== undefined) process.env.NEXT_PUBLIC_WS_URL = prev;
   });
+
+  it("issues short-lived WS ticket via Bearer header instead of URL query token", async () => {
+    window.localStorage.setItem("aria_api_token", "tok-secret");
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ticket: "wst-123", expires_in: 30 }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const out = await ariaApi.issueWsTicket();
+    expect(out.ticket).toBe("wst-123");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/ws-ticket",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer tok-secret" }),
+      })
+    );
+  });
 });

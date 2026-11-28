@@ -1,12 +1,38 @@
-"""Local-first API & WebSocket Bearer token authentication guard."""
+"""Local-first API & WebSocket Bearer token authentication guard + short-lived WS tickets."""
 
 import hmac
+import secrets
+import time
 
 from fastapi import HTTPException, Request, WebSocket, status
 
 from aria.infrastructure.config.settings import Settings
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+class WsTicketStore:
+    """In-memory single-use, short-lived WebSocket ticket store (TTL=30s)."""
+
+    def __init__(self, ttl_seconds: float = 30.0) -> None:
+        self._ttl = ttl_seconds
+        self._tickets: dict[str, float] = {}
+
+    def issue(self) -> str:
+        now = time.monotonic()
+        self._tickets = {k: exp for k, exp in self._tickets.items() if exp > now}
+        ticket = f"wst-{secrets.token_urlsafe(24)}"
+        self._tickets[ticket] = now + self._ttl
+        return ticket
+
+    def consume(self, ticket: str) -> bool:
+        if not ticket:
+            return False
+        exp = self._tickets.pop(ticket, 0.0)
+        return exp > time.monotonic()
+
+
+ws_ticket_store = WsTicketStore(ttl_seconds=30.0)
 
 
 def _is_local_request(client_host: str | None, headers: dict[str, str]) -> bool:
@@ -60,7 +86,7 @@ async def verify_api_token(request: Request) -> None:
 
 
 async def verify_ws_token(websocket: WebSocket) -> bool:
-    """Validate WebSocket connection via query ?token= or Authorization header."""
+    """Validate WebSocket via single-use ?ticket=wst-... or Authorization Bearer header."""
     settings = _resolve_settings(websocket)
     headers = dict(websocket.headers)
     client_host = websocket.client.host if websocket.client else None
@@ -71,5 +97,6 @@ async def verify_ws_token(websocket: WebSocket) -> bool:
             and (settings.is_remote_bind() or not _is_local_request(client_host, headers))
         )
 
-    token = websocket.query_params.get("token", "") or _extract_bearer(headers.get("authorization", ""))
-    return _check_token(settings.api_token, token)
+    if ticket := websocket.query_params.get("ticket", ""):
+        return ws_ticket_store.consume(ticket)
+    return _check_token(settings.api_token, _extract_bearer(headers.get("authorization", "")))

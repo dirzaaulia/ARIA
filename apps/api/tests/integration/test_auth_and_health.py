@@ -63,3 +63,19 @@ def test_health_ready_returns_ready() -> None:
     res = client.get("/health/ready")
     assert res.status_code == 200
     assert res.json() == {"status": "ready", "database": True, "pgvector": True, "checkpointer": True}
+
+
+def test_ws_ticket_single_use_and_auth() -> None:
+    app = _make_test_app(Settings(api_token="secret-123"))
+    client = TestClient(app, raise_server_exceptions=False)
+
+    assert client.post("/api/auth/ws-ticket").status_code == 401
+    res = client.post("/api/auth/ws-ticket", headers={"Authorization": "Bearer secret-123"})
+    assert res.status_code == 200
+    ticket = res.json()["ticket"]
+    assert ticket.startswith("wst-")
+
+    from aria.presentation.auth import ws_ticket_store
+
+    assert ws_ticket_store.consume(ticket) is True
+    assert ws_ticket_store.consume(ticket) is False

@@ -160,6 +160,7 @@ export const ariaApi = {
       body: JSON.stringify({ approved, note }),
     }),
   getFleet: () => req<AgentFleetResponse>("/api/agents/fleet"),
+  issueWsTicket: () => req<{ ticket: string; expires_in: number }>("/api/auth/ws-ticket", { method: "POST" }),
   getMcpServerTools: (serverName: string) =>
     req<Array<{ name: string; description: string }>>(
       `/api/agents/mcp/${encodeURIComponent(serverName)}/tools`
@@ -187,16 +188,28 @@ export function createEventSocket(
 ): () => void {
   if (typeof window === "undefined") return () => {};
   const baseUrl = resolveWsUrl();
-  const token = getApiToken();
-  const wsUrl = token ? `${baseUrl}?token=${encodeURIComponent(token)}` : baseUrl;
   let closed = false;
   let attempt = 0;
   let ws: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const connect = () => {
+  const connect = async () => {
     if (closed) return;
     onStatus?.(attempt === 0 ? "connecting" : "reconnecting");
+    let wsUrl = baseUrl;
+    if (getApiToken()) {
+      try {
+        const { ticket } = await ariaApi.issueWsTicket();
+        wsUrl = `${baseUrl}?ticket=${encodeURIComponent(ticket)}`;
+      } catch {
+        onStatus?.("reconnecting");
+        const delay = Math.min(1000 * 2 ** attempt, 15000);
+        attempt += 1;
+        timer = setTimeout(() => void connect(), delay);
+        return;
+      }
+    }
+    if (closed) return;
     ws = new WebSocket(wsUrl);
     ws.onopen = () => {
       attempt = 0;
@@ -212,10 +225,10 @@ export function createEventSocket(
       onStatus?.("reconnecting");
       const delay = Math.min(1000 * 2 ** attempt, 15000);
       attempt += 1;
-      timer = setTimeout(connect, delay);
+      timer = setTimeout(() => void connect(), delay);
     };
   };
-  connect();
+  void connect();
   return () => {
     closed = true;
     if (timer) clearTimeout(timer);

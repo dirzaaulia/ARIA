@@ -122,6 +122,33 @@ class _CountingLLM:
         return []
 
 
+class _AvailableAgent:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    async def discover(self) -> AgentCapabilities:
+        return AgentCapabilities("fake", "Fake", "acp", (), available=True)
+
+    async def start_session(self, cwd: Path, role: AgentRole) -> str:
+        return "s0"
+
+    async def run_task(self, session_id: str, prompt: str, *args: Any, **kwargs: Any) -> AgentTaskResult:
+        self.prompts.append(prompt)
+        return AgentTaskResult(
+            agent_id="fake",
+            role=AgentRole.IMPLEMENTER,
+            content="Fixed",
+            files_modified=("app.py",),
+            success=True,
+        )
+
+    async def cancel(self, session_id: str) -> None:
+        return None
+
+    async def close_session(self, session_id: str) -> None:
+        return None
+
+
 class _UnavailableAgent:
     async def discover(self) -> AgentCapabilities:
         return AgentCapabilities("fake", "Fake", "acp", (), available=False)
@@ -143,12 +170,18 @@ class _UnavailableAgent:
 
 @pytest.mark.asyncio
 async def test_langgraph_self_healing_retry_loop(tmp_path: Path) -> None:
-    mem, bus, llm, verifier = _FakeMem(), _FakeBus(), _CountingLLM(), _FlakyVerifier()
+    mem, bus, llm, verifier, agent = (
+        _FakeMem(),
+        _FakeBus(),
+        _CountingLLM(),
+        _FlakyVerifier(),
+        _AvailableAgent(),
+    )
     orch = LangGraphOrchestrator(
         checkpointer=InMemorySaver(),
         context_engine=ContextEngine(mem),
         strategy=OrchestrationStrategy(llm),
-        agent_gateway=_UnavailableAgent(),
+        agent_gateway=agent,
         llm_router=llm,
         quality_gate=QualityGateService(verifier, _FakeWs(), llm),
         approvals=_FakeApprovals(),
@@ -174,6 +207,7 @@ async def test_langgraph_self_healing_retry_loop(tmp_path: Path) -> None:
         "max_retries": 2,
         "verify_feedback": "",
         "review_notes": "",
+        "execution_applied": False,
     }
     _, interrupted = await orch.run(initial)
     assert interrupted is True
@@ -183,7 +217,50 @@ async def test_langgraph_self_healing_retry_loop(tmp_path: Path) -> None:
     assert verifier.calls == 2
     assert out["retry_count"] == 1
     assert out["quality_passed"] is True
+    assert out["execution_applied"] is True
     assert out["review_notes"] == "Fixed"
     assert any(e.kind == EventKind.QUALITY_RETRY for e in bus.events)
     assert any(e.kind == EventKind.REVIEW_COMPLETED for e in bus.events)
-    assert any("PREVIOUS VERIFICATION FAILED" in p for p in llm.prompts)
+    assert any("PREVIOUS VERIFICATION FAILED" in p for p in agent.prompts)
+
+
+@pytest.mark.asyncio
+async def test_coding_mission_rejects_text_only_fallback(tmp_path: Path) -> None:
+    mem, bus, llm, verifier = _FakeMem(), _FakeBus(), _CountingLLM(), _FlakyVerifier()
+    orch = LangGraphOrchestrator(
+        checkpointer=InMemorySaver(),
+        context_engine=ContextEngine(mem),
+        strategy=OrchestrationStrategy(llm),
+        agent_gateway=_UnavailableAgent(),
+        llm_router=llm,
+        quality_gate=QualityGateService(verifier, _FakeWs(), llm),
+        approvals=_FakeApprovals(),
+        event_bus=bus,
+        telemetry=_FakeTelemetry(),
+        memory=mem,
+    )
+    initial: MissionGraphState = {
+        "mission_id": "msn-noacp-1",
+        "workspace_id": "ws-1",
+        "worktree_path": str(tmp_path),
+        "objective": "Implement signup validation",
+        "mode": "mission",
+        "conversation_history": "",
+        "plan_steps": [],
+        "context_text": "",
+        "agent_output": "",
+        "files_modified": [],
+        "quality_passed": True,
+        "quality_summary": "",
+        "approved": True,
+        "retry_count": 0,
+        "max_retries": 2,
+        "verify_feedback": "",
+        "review_notes": "",
+        "execution_applied": False,
+    }
+    await orch.run(initial)
+    out, _ = await orch.resume("msn-noacp-1", approved=True)
+    assert out["execution_applied"] is False
+    assert out["quality_passed"] is False
+    assert "text-only fallback rejected" in out["quality_summary"]

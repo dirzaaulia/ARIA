@@ -150,7 +150,15 @@ class MissionService:
 
         mission.plan_steps = list(out.get("plan_steps", []))
         mission.final_output = str(out.get("agent_output", ""))
-        mission.status = MissionStatus.COMPLETED if out.get("approved", True) else MissionStatus.CANCELLED
+        if not out.get("approved", True):
+            mission.status = MissionStatus.CANCELLED
+        elif mission.mode in (ExecutionMode.MISSION, ExecutionMode.TEAM) and not out.get(
+            "quality_passed", True
+        ):
+            mission.status = MissionStatus.FAILED
+            mission.error = str(out.get("quality_summary") or "Coding mission failed verification")
+        else:
+            mission.status = MissionStatus.COMPLETED
         await self._repo.update_mission(mission)
         hook = self._completion_hooks.pop(mission.id, None)
         if hook is not None:

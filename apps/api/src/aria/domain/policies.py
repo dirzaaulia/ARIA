@@ -30,6 +30,10 @@ _APPROVAL_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\b(pip|uv|npm|pnpm|yarn)\s+(install|add|remove|uninstall)\b", "Modifying project dependencies"),
     (r"\badb\s+(uninstall|shell\s+rm)\b", "Modifying connected Android device state"),
     (r"\b(Set-Content|Out-File|Add-Content|Invoke-Expression|iex)\b", "Executing mutating shell operation"),
+    (
+        r"(?:^|\s|/)\.env(?:\.|\b)|secret\s+config|print\s+tokens?",
+        "Accessing or modifying .env / secret configuration",
+    ),
 )
 
 _SAFE_READ_CMDS: frozenset[str] = frozenset(

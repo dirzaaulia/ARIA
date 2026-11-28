@@ -192,14 +192,20 @@ def write_workspace_file(root: Path, rel_path: str, content: str) -> None:
 async def clone_git_repository(
     repo_url: str, target_parent: Path, folder_name: str = "", username: str = "", token: str = ""
 ) -> Path:
+    clone_url = repo_url.strip()
+    if clone_url.startswith("-") or not clone_url.startswith(("https://", "http://", "ssh://", "git@")):
+        raise ValueError("Invalid repository URL scheme; use https://, http://, ssh://, or git@")
+
     parent = target_parent.expanduser().resolve()
     parent.mkdir(parents=True, exist_ok=True)
-    name = folder_name.strip() or repo_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
-    dest = parent / name
+    raw_name = folder_name.strip() or clone_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+    if not raw_name or Path(raw_name).is_absolute() or any(sep in raw_name for sep in ("/", "\\", "..")):
+        raise PermissionError("Invalid folder_name: traversal or path separators are forbidden")
+    dest = (parent / raw_name).resolve()
+    if not dest.is_relative_to(parent) or dest == parent:
+        raise PermissionError("Clone destination escapes selected parent directory")
     if dest.exists():
         raise FileExistsError(f"Destination already exists: {dest}")
-
-    clone_url = repo_url.strip()
     git_args = ["git"]
     if token.strip() and clone_url.startswith("https://"):
         raw_creds = f"{username.strip() or 'x-token-auth'}:{token.strip()}".encode()

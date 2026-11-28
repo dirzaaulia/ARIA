@@ -78,6 +78,8 @@ async def clone_workspace(body: CloneWorkspaceRequest, request: Request) -> dict
             body.username,
             body.token,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     ws_id = _slugify_ws_id(dest.name)

@@ -21,3 +21,4 @@ class MissionGraphState(TypedDict):
     max_retries: int
     verify_feedback: str
     review_notes: str
+    execution_applied: bool
