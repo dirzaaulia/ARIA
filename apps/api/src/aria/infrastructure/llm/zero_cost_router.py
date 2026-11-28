@@ -25,19 +25,19 @@ class ZeroCostLLMRouter:
             (
                 "gemini-free",
                 "Google AI Studio (Free Tier)",
-                "gemini-2.5-flash",
+                "gemini-3-flash-preview",
                 bool(self._settings.gemini_api_key),
             ),
             (
                 "groq-free",
                 "Groq Cloud (Free Tier)",
-                "llama-3.3-70b-versatile",
+                "qwen/qwen3.8-27b",
                 bool(self._settings.groq_api_key),
             ),
             (
                 "openrouter-free",
                 "OpenRouter (:free)",
-                "qwen/qwen3-coder:free",
+                "google/gemma-4-31b-it:free",
                 bool(self._settings.openrouter_api_key),
             ),
         ]
@@ -89,7 +89,7 @@ class ZeroCostLLMRouter:
                     lambda: self._call_openai_compat(
                         "https://api.groq.com/openai/v1/chat/completions",
                         self._settings.groq_api_key,
-                        "llama-3.3-70b-versatile",
+                        "qwen/qwen3.8-27b",
                         system,
                         prompt,
                         "groq-free",
@@ -103,7 +103,7 @@ class ZeroCostLLMRouter:
                     lambda: self._call_openai_compat(
                         "https://openrouter.ai/api/v1/chat/completions",
                         self._settings.openrouter_api_key,
-                        "qwen/qwen3-coder:free",
+                        "google/gemma-4-31b-it:free",
                         system,
                         prompt,
                         "openrouter-free",
@@ -115,15 +115,19 @@ class ZeroCostLLMRouter:
     async def _call_gemini(self, system: str, prompt: str) -> dict[str, Any]:
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-2.5-flash:generateContent?key={self._settings.gemini_api_key}"
+            "gemini-3-flash-preview:generateContent"
         )
+        headers = {
+            "x-goog-api-key": self._settings.gemini_api_key,
+            "Content-Type": "application/json",
+        }
         payload = {
             "system_instruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.2},
         }
         async with httpx.AsyncClient(timeout=45.0) as client:
-            resp = await client.post(url, json=payload)
+            resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
         parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
@@ -131,7 +135,7 @@ class ZeroCostLLMRouter:
         usage = data.get("usageMetadata", {})
         return {
             "provider": "gemini-free",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3-flash-preview",
             "content": text_out,
             "tokens_in": int(usage.get("promptTokenCount", 0)),
             "tokens_out": int(usage.get("candidatesTokenCount", 0)),
