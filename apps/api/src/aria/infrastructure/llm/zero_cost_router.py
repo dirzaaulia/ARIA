@@ -1,14 +1,29 @@
-"""Zero-cost REST LLM failover router ($0 tier: Google AI Studio, Groq, OpenRouter :free)."""
+"""Zero-cost REST LLM failover router with registry ranking, trust isolation & failure policy."""
 
 import logging
 import time
+from datetime import UTC, datetime
 from typing import Any
 
-import httpx
-
 from aria.domain.entities import AgentRole
+from aria.domain.model_registry import (
+    ModelLifecycle,
+    RegisteredModel,
+    TrustIsolationPolicy,
+    role_to_category,
+)
+from aria.domain.ports import ModelRegistryPort
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.llm.circuit_breaker import ProviderCircuitBreaker, retry_transient
+from aria.infrastructure.llm.discovery_engine import ModelDiscoveryEngine
+from aria.infrastructure.llm.failure_policy import classify_failure
+from aria.infrastructure.llm.http_caller import call_gemini_rest, call_openai_compat_rest
+from aria.infrastructure.llm.provider_catalog import (
+    GATEWAY_BY_ID,
+    GATEWAY_SPECS,
+    resolve_gateway_key,
+    resolve_gateway_url,
+)
 
 logger = logging.getLogger("aria.llm_router")
 
@@ -18,34 +33,37 @@ def _split_models(raw: str) -> list[str]:
 
 
 class ZeroCostLLMRouter:
-    """Implements LLMRouterPort using multi-model $0 fallback chains with circuit breaker."""
+    """Implements LLMRouterPort across Tier A/B $0 gateways with health & trust isolation."""
 
-    def __init__(self, settings: Settings, breaker: ProviderCircuitBreaker | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        breaker: ProviderCircuitBreaker | None = None,
+        registry: ModelRegistryPort | None = None,
+    ) -> None:
         self._settings = settings
         self._breaker = breaker or ProviderCircuitBreaker(failure_threshold=3, cooldown_s=60.0)
+        self._registry = registry
 
     def provider_status(self) -> list[dict[str, Any]]:
-        gemini_m = _split_models(self._settings.gemini_models)
-        groq_m = _split_models(self._settings.groq_models)
-        or_m = _split_models(self._settings.openrouter_models)
-        specs = [
-            ("gemini-free", "Google AI Studio (Free Tier)", gemini_m, bool(self._settings.gemini_api_key)),
-            ("groq-free", "Groq Cloud (Free Tier)", groq_m, bool(self._settings.groq_api_key)),
-            (
-                "openrouter-free",
-                "OpenRouter (:free & Stealth)",
-                or_m,
-                bool(self._settings.openrouter_api_key),
-            ),
-        ]
+        chains = {
+            "gemini": _split_models(self._settings.gemini_models),
+            "groq": _split_models(self._settings.groq_models),
+            "openrouter": _split_models(self._settings.openrouter_models),
+        }
         out: list[dict[str, Any]] = []
-        for pid, name, models, configured in specs:
+        for spec in GATEWAY_SPECS:
+            key = resolve_gateway_key(spec, self._settings)
+            configured = bool(key) or spec.allows_anonymous_chat
+            models = chains.get(spec.id, list(spec.default_models))
             primary = models[0] if models else ""
+            pid = f"{spec.id}-free" if spec.id in chains else spec.id
             snap = self._breaker.snapshot(f"{pid}:{primary}" if primary else pid)
             out.append(
                 {
                     "id": pid,
-                    "name": name,
+                    "name": spec.name,
+                    "tier": spec.tier,
                     "model": " -> ".join(models),
                     "configured": configured,
                     "cost": "$0",
@@ -59,21 +77,85 @@ class ZeroCostLLMRouter:
     async def complete(self, system: str, prompt: str, role: AgentRole) -> dict[str, Any]:
         errors: list[str] = []
         t0 = time.perf_counter()
-        for key, caller in self._build_candidates(system, prompt):
+        has_private = TrustIsolationPolicy.contains_private_context(system, prompt)
+        candidates = await self._select_candidates(system, prompt, role, has_private)
+
+        for key, reg_id, caller in candidates:
             if not self._breaker.allow_request(key):
                 errors.append(f"{key}: circuit_open")
                 continue
             try:
                 res = await retry_transient(caller)
+                if not str(res.get("content", "")).strip():
+                    raise ValueError("Empty response anomaly from provider")
+                ms = round((time.perf_counter() - t0) * 1000, 1)
                 self._breaker.record_success(key)
-                res["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+                if reg_id and self._registry is not None:
+                    await self._registry.update_health(reg_id, success=True, latency_ms=ms)
+                res["latency_ms"] = ms
                 return res
             except Exception as exc:
-                self._breaker.record_failure(key, str(exc))
+                empty = "Empty response anomaly" in str(exc)
+                action = classify_failure(exc, empty_response=empty)
+                self._breaker.record_failure(key, f"{action.category}: {exc}")
+                if reg_id and self._registry is not None:
+                    await self._registry.update_health(
+                        reg_id,
+                        success=False,
+                        latency_ms=0.0,
+                        status=action.next_status,
+                        cooldown_seconds=action.cooldown_seconds,
+                    )
                 errors.append(f"{key}: {exc}")
         raise RuntimeError(f"All $0 REST LLM providers unavailable for {role.value}: {'; '.join(errors)}")
 
-    def _build_candidates(self, system: str, prompt: str) -> list[tuple[str, Any]]:
+    async def _select_candidates(
+        self, system: str, prompt: str, role: AgentRole, has_private: bool
+    ) -> list[tuple[str, str | None, Any]]:
+        out: list[tuple[str, str | None, Any]] = []
+        seen_keys: set[str] = set()
+        if self._registry is not None:
+            cat = role_to_category(role).value
+            now = datetime.now(UTC)
+            models = await self._registry.list_models()
+            eligible = [
+                m
+                for m in models
+                if m.status in (ModelLifecycle.ACTIVE, ModelLifecycle.QUALIFIED)
+                and TrustIsolationPolicy.is_allowed(m, has_private)
+                and (m.cooldown_until is None or m.cooldown_until <= now)
+            ]
+            eligible.sort(
+                key=lambda m: (m.category_scores.get(cat, m.benchmark_score), m.health_score, m.priority),
+                reverse=True,
+            )
+            for m in eligible:
+                if caller := self._make_registry_caller(m, system, prompt):
+                    ckey = f"{m.gateway}:{m.model_id}"
+                    seen_keys.add(ckey)
+                    out.append((ckey, m.id, caller))
+
+        for ckey, caller in self._build_static_candidates(system, prompt, has_private):
+            if ckey not in seen_keys:
+                out.append((ckey, None, caller))
+        return out
+
+    def _make_registry_caller(self, m: RegisteredModel, system: str, prompt: str) -> Any:
+        spec = GATEWAY_BY_ID.get(m.gateway)
+        if spec is None:
+            return None
+        key = resolve_gateway_key(spec, self._settings)
+        url = resolve_gateway_url(spec, self._settings)
+        if not url or (not key and not spec.allows_anonymous_chat):
+            return None
+        if spec.id == "gemini":
+            return lambda mdl=m.model_id: self._call_gemini(system, prompt, mdl)
+        chat_url = f"{url.rstrip('/')}/chat/completions"
+        return lambda u=chat_url, k=key, mdl=m.model_id, g=spec.id: (
+            self._call_openai_compat(u, k, mdl, system, prompt, g)
+        )
+
+    def _build_static_candidates(self, system: str, prompt: str, has_private: bool) -> list[tuple[str, Any]]:
         out: list[tuple[str, Any]] = []
         if self._settings.gemini_api_key:
             for m in _split_models(self._settings.gemini_models):
@@ -108,104 +190,35 @@ class ZeroCostLLMRouter:
                         ),
                     )
                 )
+        for spec in GATEWAY_SPECS:
+            if spec.id in {"gemini", "groq", "openrouter"}:
+                continue
+            if has_private and spec.default_trust_tier.value == "untrusted_stealth":
+                continue
+            key, url = resolve_gateway_key(spec, self._settings), resolve_gateway_url(spec, self._settings)
+            if not url or (not key and not spec.allows_anonymous_chat):
+                continue
+            chat_url = f"{url.rstrip('/')}/chat/completions"
+            for m in spec.default_models:
+                out.append(
+                    (
+                        f"{spec.id}:{m}",
+                        lambda u=chat_url, k=key, mdl=m, g=spec.id: (
+                            self._call_openai_compat(u, k, mdl, system, prompt, g)
+                        ),
+                    )
+                )
         return out
 
     async def discover_live_free_models(self) -> dict[str, list[str]]:
-        catalog: dict[str, list[str]] = {"gemini": [], "groq": [], "openrouter": []}
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            if self._settings.gemini_api_key:
-                try:
-                    r = await client.get(
-                        "https://generativelanguage.googleapis.com/v1beta/models",
-                        headers={"x-goog-api-key": self._settings.gemini_api_key},
-                    )
-                    if r.status_code == 200:
-                        catalog["gemini"] = [
-                            m["name"].replace("models/", "")
-                            for m in r.json().get("models", [])
-                            if "generateContent" in m.get("supportedGenerationMethods", [])
-                        ]
-                except Exception:
-                    pass
-            if self._settings.groq_api_key:
-                try:
-                    r = await client.get(
-                        "https://api.groq.com/openai/v1/models",
-                        headers={"Authorization": f"Bearer {self._settings.groq_api_key}"},
-                    )
-                    if r.status_code == 200:
-                        catalog["groq"] = [
-                            m["id"]
-                            for m in r.json().get("data", [])
-                            if not any(x in m["id"] for x in ("whisper", "guard", "orpheus"))
-                        ]
-                except Exception:
-                    pass
-            if self._settings.openrouter_api_key:
-                try:
-                    r = await client.get(
-                        "https://openrouter.ai/api/v1/models",
-                        headers={"Authorization": f"Bearer {self._settings.openrouter_api_key}"},
-                    )
-                    if r.status_code == 200:
-                        catalog["openrouter"] = [
-                            m["id"]
-                            for m in r.json().get("data", [])
-                            if ":free" in m["id"]
-                            or "stealth/" in m["id"]
-                            or (
-                                m.get("pricing", {}).get("prompt") == "0"
-                                and m.get("pricing", {}).get("completion") == "0"
-                            )
-                        ]
-                except Exception:
-                    pass
-        return catalog
+        return await ModelDiscoveryEngine(self._settings).discover_live_catalog()
 
     async def _call_gemini(
         self, system: str, prompt: str, model: str = "gemini-3-flash-preview"
     ) -> dict[str, Any]:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        headers = {"x-goog-api-key": self._settings.gemini_api_key, "Content-Type": "application/json"}
-        payload = {
-            "system_instruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2},
-        }
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-        parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-        text_out = "".join(str(p.get("text", "")) for p in parts)
-        usage = data.get("usageMetadata", {})
-        return {
-            "provider": "gemini-free",
-            "model": model,
-            "content": text_out,
-            "tokens_in": int(usage.get("promptTokenCount", 0)),
-            "tokens_out": int(usage.get("candidatesTokenCount", 0)),
-        }
+        return await call_gemini_rest(self._settings.gemini_api_key, model, system, prompt)
 
     async def _call_openai_compat(
         self, url: str, key: str, model: str, system: str, prompt: str, provider_id: str
     ) -> dict[str, Any]:
-        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-        payload = {
-            "model": model,
-            "temperature": 0.2,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-        }
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-        choice = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-        usage = data.get("usage", {})
-        return {
-            "provider": provider_id,
-            "model": model,
-            "content": str(choice),
-            "tokens_in": int(usage.get("prompt_tokens", 0)),
-            "tokens_out": int(usage.get("completion_tokens", 0)),
-        }
+        return await call_openai_compat_rest(url, key, model, system, prompt, provider_id)

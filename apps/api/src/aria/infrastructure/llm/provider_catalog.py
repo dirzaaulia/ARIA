@@ -1,0 +1,104 @@
+"""Tier A & Tier B $0 LLM gateway catalog and trust-tier classification."""
+
+from dataclasses import dataclass
+
+from aria.domain.model_registry import ModelTrustTier
+from aria.infrastructure.config.settings import Settings
+
+_STEALTH_MARKERS = (
+    "stealth/", "big-pickle", "beam-free", "glyph-cluster",
+    "space-bunny", "cat-jam", "missingno", "-alpha",
+)
+
+
+@dataclass(frozen=True)
+class GatewaySpec:
+    id: str
+    name: str
+    base_url: str
+    tier: str
+    api_key_attr: str
+    allows_anonymous_catalog: bool = False
+    allows_anonymous_chat: bool = False
+    default_trust_tier: ModelTrustTier = ModelTrustTier.TRUSTED
+    default_models: tuple[str, ...] = ()
+
+
+GATEWAY_SPECS: tuple[GatewaySpec, ...] = (
+    GatewaySpec(
+        "gemini", "Google AI Studio (Free Tier)",
+        "https://generativelanguage.googleapis.com/v1beta/models", "A", "gemini_api_key",
+        default_models=("gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3-flash-preview"),
+    ),
+    GatewaySpec(
+        "groq", "Groq Cloud (Free Tier)", "https://api.groq.com/openai/v1", "A", "groq_api_key",
+        default_models=("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"),
+    ),
+    GatewaySpec(
+        "openrouter", "OpenRouter (:free & Stealth)", "https://openrouter.ai/api/v1", "A",
+        "openrouter_api_key",
+        default_models=(
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "google/gemma-4-31b-it:free",
+            "openrouter/free",
+        ),
+    ),
+    GatewaySpec(
+        "sambanova", "SambaNova Cloud", "https://api.sambanova.ai/v1", "A", "sambanova_api_key",
+        default_models=("Meta-Llama-3.3-70B-Instruct", "Qwen2.5-Coder-32B-Instruct"),
+    ),
+    GatewaySpec(
+        "nvidia", "NVIDIA Build / NIM", "https://integrate.api.nvidia.com/v1", "A", "nvidia_api_key",
+        default_models=("qwen/qwen2.5-coder-32b-instruct", "meta/llama-3.3-70b-instruct"),
+    ),
+    GatewaySpec(
+        "cloudflare", "Cloudflare Workers AI",
+        "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1", "A", "cloudflare_api_token",
+        default_models=("@cf/meta/llama-3.3-70b-instruct-fp8-fast",),
+    ),
+    GatewaySpec(
+        "zai", "Z.ai / GLM", "https://api.z.ai/api/paas/v4", "A", "zai_api_key",
+        default_models=("glm-4.5-flash",),
+    ),
+    GatewaySpec(
+        "kilo", "Kilo AI Gateway", "https://ai-gateway.kilo.ai/api/v1", "B", "kilo_api_key",
+        allows_anonymous_catalog=True, default_trust_tier=ModelTrustTier.UNTRUSTED_STEALTH,
+        default_models=("kilo-auto/free", "reflection/beam-free", "stealth/glyph-cluster"),
+    ),
+    GatewaySpec(
+        "opencode", "OpenCode Zen", "https://opencode.ai/zen/v1", "B", "opencode_api_key",
+        allows_anonymous_catalog=True, default_trust_tier=ModelTrustTier.UNTRUSTED_STEALTH,
+        default_models=("big-pickle", "mimo-v2.6-flash-free", "deepseek-v4.1-flash-free"),
+    ),
+    GatewaySpec(
+        "nous", "Nous Portal", "https://inference-api.nousresearch.com/v1", "B", "nous_api_key",
+        default_models=("hermes-4-70b",),
+    ),
+    GatewaySpec(
+        "llm7", "LLM7.io", "https://api.llm7.io/v1", "B", "llm7_api_key",
+        allows_anonymous_catalog=True, allows_anonymous_chat=True,
+        default_trust_tier=ModelTrustTier.UNTRUSTED_STEALTH, default_models=("default",),
+    ),
+)
+
+GATEWAY_BY_ID: dict[str, GatewaySpec] = {s.id: s for s in GATEWAY_SPECS}
+
+
+def resolve_gateway_url(spec: GatewaySpec, settings: Settings) -> str:
+    if "{account_id}" in spec.base_url:
+        acct = settings.cloudflare_account_id.strip()
+        return spec.base_url.replace("{account_id}", acct) if acct else ""
+    return spec.base_url
+
+
+def resolve_gateway_key(spec: GatewaySpec, settings: Settings) -> str:
+    return str(getattr(settings, spec.api_key_attr, "") or "").strip()
+
+
+def classify_trust_tier(spec: GatewaySpec, model_id: str) -> ModelTrustTier:
+    low = model_id.lower()
+    if spec.default_trust_tier == ModelTrustTier.UNTRUSTED_STEALTH:
+        return ModelTrustTier.UNTRUSTED_STEALTH
+    if any(marker in low for marker in _STEALTH_MARKERS):
+        return ModelTrustTier.UNTRUSTED_STEALTH
+    return ModelTrustTier.TRUSTED

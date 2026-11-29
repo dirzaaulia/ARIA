@@ -5,9 +5,10 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 
+from aria.domain.model_registry import ModelLifecycle, RegisteredModel
 from aria.presentation.auth import verify_ws_token, ws_ticket_store
 from aria.presentation.container import AppContainer
-from aria.presentation.schemas import ApprovalDecisionRequest
+from aria.presentation.schemas import ApprovalDecisionRequest, QualifyModelRequest
 
 router = APIRouter(prefix="/api", tags=["Control Plane Ops"])
 
@@ -61,10 +62,73 @@ async def get_agent_fleet(request: Request) -> dict[str, Any]:
     }
 
 
+def _serialize_model(m: RegisteredModel) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "provider": m.provider,
+        "gateway": m.gateway,
+        "model_id": m.model_id,
+        "display_name": m.display_name,
+        "upstream_model": m.upstream_model,
+        "access_type": m.access_type,
+        "authentication": m.authentication,
+        "trust_tier": m.trust_tier.value,
+        "capabilities": list(m.capabilities),
+        "context_window": m.context_window,
+        "max_output_tokens": m.max_output_tokens,
+        "quota": m.quota,
+        "pricing": m.pricing,
+        "status": m.status.value,
+        "health_score": m.health_score,
+        "benchmark_score": m.benchmark_score,
+        "category_scores": m.category_scores,
+        "priority": m.priority,
+        "discovery_source": m.discovery_source,
+        "last_verified": m.last_verified.isoformat() if m.last_verified else None,
+        "consecutive_failures": m.consecutive_failures,
+        "avg_latency_ms": m.avg_latency_ms,
+        "cooldown_until": m.cooldown_until.isoformat() if m.cooldown_until else None,
+    }
+
+
 @router.get("/agents/fleet/models")
 async def get_live_free_models(request: Request) -> dict[str, list[str]]:
     c = _container(request)
     return await c.llm_router.discover_live_free_models()
+
+
+@router.get("/agents/fleet/registry")
+async def list_model_registry(
+    request: Request,
+    status: str | None = None,
+    gateway: str | None = None,
+) -> list[dict[str, Any]]:
+    c = _container(request)
+    lifecycle: ModelLifecycle | None = None
+    if status:
+        try:
+            lifecycle = ModelLifecycle(status)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid model status: {status}") from exc
+    models = await c.model_registry_repo.list_models(status=lifecycle, gateway=gateway)
+    return [_serialize_model(m) for m in models]
+
+
+@router.post("/agents/fleet/discover")
+async def trigger_model_discovery(request: Request) -> dict[str, Any]:
+    c = _container(request)
+    return await c.model_discovery.discover_all()
+
+
+@router.post("/agents/fleet/qualify")
+async def qualify_registered_model(body: QualifyModelRequest, request: Request) -> dict[str, Any]:
+    c = _container(request)
+    try:
+        return await c.model_qualifier.qualify_model(body.registry_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Model '{body.registry_id}' not found") from exc
+    except (PermissionError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/agents/mcp/{server_name}/tools")

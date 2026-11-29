@@ -29,10 +29,19 @@ class Settings(BaseSettings):
     max_verify_retries: int = 2
     acp_task_timeout_s: float = 600.0
 
-    # Non-prefixed $0 provider keys read from environment / .env
+    # Non-prefixed $0 Tier A & Tier B provider keys read from environment / .env
     gemini_api_key: str = ""
     groq_api_key: str = ""
     openrouter_api_key: str = ""
+    sambanova_api_key: str = ""
+    nvidia_api_key: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_account_id: str = ""
+    zai_api_key: str = ""
+    kilo_api_key: str = ""
+    nous_api_key: str = ""
+    opencode_api_key: str = ""
+    llm7_api_key: str = ""
 
     # Configurable $0 model fallback chains (comma-separated, newest first)
     gemini_models: str = "gemini-3.8-flash,gemini-4-hydrogen,gemini-3-flash-preview"
@@ -63,16 +72,29 @@ class ProviderKeys(BaseSettings):
     gemini_api_key: str = ""
     groq_api_key: str = ""
     openrouter_api_key: str = ""
+    sambanova_api_key: str = ""
+    nvidia_api_key: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_account_id: str = ""
+    zai_api_key: str = ""
+    kilo_api_key: str = ""
+    nous_api_key: str = ""
+    opencode_api_key: str = ""
+    llm7_api_key: str = ""
+
+
+_KEY_FIELDS = (
+    "gemini_api_key", "groq_api_key", "openrouter_api_key", "sambanova_api_key",
+    "nvidia_api_key", "cloudflare_api_token", "cloudflare_account_id", "zai_api_key",
+    "kilo_api_key", "nous_api_key", "opencode_api_key", "llm7_api_key",
+)
 
 
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
     keys = ProviderKeys()
-    if not s.gemini_api_key:
-        s.gemini_api_key = keys.gemini_api_key
-    if not s.groq_api_key:
-        s.groq_api_key = keys.groq_api_key
-    if not s.openrouter_api_key:
-        s.openrouter_api_key = keys.openrouter_api_key
+    for field_name in _KEY_FIELDS:
+        if not getattr(s, field_name):
+            setattr(s, field_name, getattr(keys, field_name))
     return s

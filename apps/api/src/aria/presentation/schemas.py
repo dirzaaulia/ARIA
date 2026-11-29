@@ -74,3 +74,7 @@ class SaveMemoryRequest(BaseModel):
     title: str = Field(..., min_length=2)
     content: str = Field(..., min_length=3)
     tags: list[str] = Field(default_factory=list)
+
+
+class QualifyModelRequest(BaseModel):
+    registry_id: str = Field(..., min_length=1)

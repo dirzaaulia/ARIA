@@ -1,3 +1,4 @@
+import { req } from "./http";
 import type {
   AgentFleetResponse,
   ApprovalItem,
@@ -10,51 +11,15 @@ import type {
   MemoryHit,
   Mission,
   MissionEvent,
+  ModelDiscoveryResult,
+  ModelQualificationResult,
   OtelSpan,
+  RegisteredModelItem,
   Workspace,
 } from "./types";
 
-let authHandler: (() => void) | null = null;
-
-export function registerAuthHandler(fn: () => void): void {
-  authHandler = fn;
-}
-
-export function getApiToken(): string {
-  if (typeof window !== "undefined") {
-    const stored = window.localStorage.getItem("aria_api_token");
-    if (stored) return stored;
-  }
-  return process.env.NEXT_PUBLIC_ARIA_TOKEN ?? "";
-}
-
-export function setApiToken(token: string): void {
-  if (typeof window === "undefined") return;
-  const trimmed = token.trim();
-  if (trimmed) {
-    window.localStorage.setItem("aria_api_token", trimmed);
-  } else {
-    window.localStorage.removeItem("aria_api_token");
-  }
-}
-
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getApiToken();
-  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fetch(path, {
-    credentials: "include",
-    ...init,
-    headers: { "Content-Type": "application/json", ...authHeaders, ...(init?.headers ?? {}) },
-  });
-  if (!res.ok) {
-    if (res.status === 401 && authHandler) {
-      authHandler();
-    }
-    const text = await res.text();
-    throw new Error(text || `HTTP ${res.status}`);
-  }
-  return res.json() as Promise<T>;
-}
+export { getApiToken, registerAuthHandler, setApiToken } from "./http";
+export { createEventSocket, resolveWsUrl } from "./ws";
 
 export const ariaApi = {
   listWorkspaces: () => req<Workspace[]>("/api/workspaces"),
@@ -162,6 +127,19 @@ export const ariaApi = {
     }),
   getFleet: () => req<AgentFleetResponse>("/api/agents/fleet"),
   getLiveFreeModels: () => req<Record<string, string[]>>("/api/agents/fleet/models"),
+  listModelRegistry: (opts?: { status?: string; gateway?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.status) params.set("status", opts.status);
+    if (opts?.gateway) params.set("gateway", opts.gateway);
+    const qs = params.toString();
+    return req<RegisteredModelItem[]>(`/api/agents/fleet/registry${qs ? `?${qs}` : ""}`);
+  },
+  discoverModels: () => req<ModelDiscoveryResult>("/api/agents/fleet/discover", { method: "POST" }),
+  qualifyModel: (registryId: string) =>
+    req<ModelQualificationResult>("/api/agents/fleet/qualify", {
+      method: "POST",
+      body: JSON.stringify({ registry_id: registryId }),
+    }),
   loginWithSession: (opts: { token?: string; magic_code?: string }) =>
     req<{ authenticated: boolean }>("/api/auth/session", {
       method: "POST",
@@ -179,68 +157,3 @@ export const ariaApi = {
   searchMemory: (workspaceId: string, q: string) =>
     req<MemoryHit[]>(`/api/workspaces/${workspaceId}/memory?q=${encodeURIComponent(q)}`),
 };
-
-export function resolveWsUrl(): string {
-  const explicit = process.env.NEXT_PUBLIC_WS_URL;
-  if (explicit) return explicit;
-  if (typeof window === "undefined") return "";
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  if (window.location.port === "3000") {
-    return `${proto}//${window.location.hostname}:8765/api/ws/events`;
-  }
-  return `${proto}//${window.location.host}/api/ws/events`;
-}
-
-export function createEventSocket(
-  onEvent: (ev: MissionEvent) => void,
-  onStatus?: (status: "connecting" | "connected" | "reconnecting") => void
-): () => void {
-  if (typeof window === "undefined") return () => {};
-  const baseUrl = resolveWsUrl();
-  let closed = false;
-  let attempt = 0;
-  let ws: WebSocket | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-
-  const connect = async () => {
-    if (closed) return;
-    onStatus?.(attempt === 0 ? "connecting" : "reconnecting");
-    let wsUrl = baseUrl;
-    if (getApiToken()) {
-      try {
-        const { ticket } = await ariaApi.issueWsTicket();
-        wsUrl = `${baseUrl}?ticket=${encodeURIComponent(ticket)}`;
-      } catch {
-        onStatus?.("reconnecting");
-        const delay = Math.min(1000 * 2 ** attempt, 15000);
-        attempt += 1;
-        timer = setTimeout(() => void connect(), delay);
-        return;
-      }
-    }
-    if (closed) return;
-    ws = new WebSocket(wsUrl);
-    ws.onopen = () => {
-      attempt = 0;
-      onStatus?.("connected");
-    };
-    ws.onmessage = (msg) => {
-      try {
-        onEvent(JSON.parse(String(msg.data)) as MissionEvent);
-      } catch {}
-    };
-    ws.onclose = () => {
-      if (closed) return;
-      onStatus?.("reconnecting");
-      const delay = Math.min(1000 * 2 ** attempt, 15000);
-      attempt += 1;
-      timer = setTimeout(() => void connect(), delay);
-    };
-  };
-  void connect();
-  return () => {
-    closed = true;
-    if (timer) clearTimeout(timer);
-    ws?.close();
-  };
-}

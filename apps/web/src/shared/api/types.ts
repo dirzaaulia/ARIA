@@ -145,3 +145,44 @@ export interface MemoryHit {
   tags: string[];
   score: number;
 }
+
+export interface RegisteredModelItem {
+  id: string;
+  provider: string;
+  gateway: string;
+  model_id: string;
+  display_name: string;
+  upstream_model: string | null;
+  access_type: string;
+  authentication: string;
+  trust_tier: "trusted" | "untrusted_stealth";
+  capabilities: string[];
+  context_window: number | null;
+  max_output_tokens: number | null;
+  quota: Record<string, unknown>;
+  pricing: Record<string, number>;
+  status: "discovered" | "unverified" | "tested" | "qualified" | "active" | "degraded" | "disabled" | "recheck";
+  health_score: number;
+  benchmark_score: number;
+  category_scores: Record<string, number>;
+  priority: number;
+  discovery_source: string;
+  last_verified: string | null;
+  consecutive_failures: number;
+  avg_latency_ms: number;
+  cooldown_until: string | null;
+}
+
+export interface ModelDiscoveryResult {
+  discovered_total: number;
+  by_gateway: Record<string, number>;
+}
+
+export interface ModelQualificationResult {
+  id: string;
+  status: string;
+  benchmark_score: number;
+  category_scores?: Record<string, number>;
+  avg_latency_ms?: number;
+  error?: string;
+}

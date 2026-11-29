@@ -20,6 +20,7 @@ from aria.domain.entities import (
     WorktreeSession,
 )
 from aria.domain.events import DomainEvent
+from aria.domain.model_registry import ModelLifecycle, RegisteredModel
 
 
 class AgentGatewayPort(Protocol):
@@ -120,3 +121,29 @@ class MCPPort(Protocol):
     async def call_server_tool(
         self, server_name: str, tool_name: str, arguments: dict[str, Any]
     ) -> Any: ...
+
+
+class ModelRegistryPort(Protocol):
+    async def upsert_many(self, models: list[RegisteredModel]) -> int: ...
+    async def list_models(
+        self, status: ModelLifecycle | None = None, gateway: str | None = None
+    ) -> list[RegisteredModel]: ...
+    async def get_model(self, registry_id: str) -> RegisteredModel | None: ...
+    async def update_health(
+        self,
+        registry_id: str,
+        *,
+        success: bool,
+        latency_ms: float,
+        status: ModelLifecycle | None = None,
+        cooldown_seconds: float = 0.0,
+    ) -> None: ...
+    async def update_qualification(
+        self,
+        registry_id: str,
+        *,
+        status: ModelLifecycle,
+        benchmark_score: float,
+        category_scores: dict[str, float],
+        avg_latency_ms: float,
+    ) -> None: ...

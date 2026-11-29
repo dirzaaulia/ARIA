@@ -17,11 +17,14 @@ from aria.infrastructure.acp.antigravity_adapter import AntigravityACPAdapter
 from aria.infrastructure.android.android_toolkit import AndroidAndStackVerifier
 from aria.infrastructure.config.settings import Settings, get_settings
 from aria.infrastructure.git.worktree_manager import GitWorktreeManager
+from aria.infrastructure.llm.discovery_engine import ModelDiscoveryEngine
+from aria.infrastructure.llm.qualification import ModelQualificationService
 from aria.infrastructure.llm.zero_cost_router import ZeroCostLLMRouter
 from aria.infrastructure.mcp.mcp_registry import MCPRegistry
 from aria.infrastructure.persistence.conversation_repo import PostgresConversationRepo
 from aria.infrastructure.persistence.database import DatabaseManager
 from aria.infrastructure.persistence.mission_repo import PostgresMissionRepo
+from aria.infrastructure.persistence.model_registry_repo import PostgresModelRegistryRepo
 from aria.infrastructure.persistence.pgvector_memory import PgVectorMemoryRepo
 from aria.infrastructure.persistence.workspace_repo import (
     PostgresApprovalRepo,
@@ -74,12 +77,15 @@ class AppContainer:
         self.approval_repo = PostgresApprovalRepo(self.db.session_factory)
         self.workspace_repo = PostgresWorkspaceRepo(self.db.session_factory)
         self.memory_repo = PgVectorMemoryRepo(self.db.session_factory, self.settings.embed_model_name)
+        self.model_registry_repo = PostgresModelRegistryRepo(self.db.session_factory)
         self.telemetry = OTelPostgresRecorder(self.db.session_factory)
         self.event_bus = LiveEventBus(self.mission_repo)
 
         self.mcp_registry = MCPRegistry(self.settings.mcp_config_path)
         self.acp_gateway = AntigravityACPAdapter(self.settings, mcp_registry=self.mcp_registry)
-        self.llm_router = ZeroCostLLMRouter(self.settings)
+        self.llm_router = ZeroCostLLMRouter(self.settings, registry=self.model_registry_repo)
+        self.model_discovery = ModelDiscoveryEngine(self.settings, registry=self.model_registry_repo)
+        self.model_qualifier = ModelQualificationService(self.settings, registry=self.model_registry_repo)
         self.verifier = AndroidAndStackVerifier()
         self.worktrees = GitWorktreeManager(self.settings.worktree_folder_name)
 

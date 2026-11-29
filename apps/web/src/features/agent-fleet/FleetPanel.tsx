@@ -5,6 +5,7 @@ import { Bot, Cpu, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { ariaApi } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
+import { ModelRegistrySection } from "./ModelRegistrySection";
 
 export function FleetPanel() {
   const [selectedMcp, setSelectedMcp] = useState<string | null>(null);
@@ -114,6 +115,8 @@ export function FleetPanel() {
           ))}
         </div>
       </section>
+
+      <ModelRegistrySection />
 
       <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">

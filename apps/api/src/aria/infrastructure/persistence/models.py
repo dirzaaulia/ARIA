@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -131,3 +131,33 @@ class OtelSpanModel(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     attributes: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class ModelRegistryModel(Base):
+    __tablename__ = "model_registry"
+
+    id: Mapped[str] = mapped_column(String(180), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    gateway: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    model_id: Mapped[str] = mapped_column(String(140), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    upstream_model: Mapped[str | None] = mapped_column(String(140), nullable=True)
+    access_type: Mapped[str] = mapped_column(String(32), default="free-tier")
+    authentication: Mapped[str] = mapped_column(String(32), default="api-key")
+    trust_tier: Mapped[str] = mapped_column(String(32), default="trusted", index=True)
+    capabilities: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quota: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    pricing: Mapped[dict[str, float]] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(24), default="unverified", index=True)
+    health_score: Mapped[float] = mapped_column(Float, default=100.0)
+    benchmark_score: Mapped[float] = mapped_column(Float, default=0.0)
+    category_scores: Mapped[dict[str, float]] = mapped_column(JSONB, default=dict)
+    priority: Mapped[int] = mapped_column(Integer, default=50)
+    discovery_source: Mapped[str] = mapped_column(String(160), default="")
+    last_verified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    avg_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
