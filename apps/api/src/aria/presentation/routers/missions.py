@@ -57,6 +57,7 @@ async def dispatch_mission(body: DispatchMissionRequest, request: Request) -> di
         workspace_path=ws_path,
         objective=body.objective,
         requested_mode=ExecutionMode(body.mode),
+        engine=body.engine,
     )
     return {
         "id": m.id,

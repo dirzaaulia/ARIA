@@ -1,4 +1,5 @@
 export type ExecutionMode = "auto" | "direct" | "team" | "mission";
+export type EnginePreference = "auto" | "acp" | "native";
 
 export interface Workspace {
   id: string;
@@ -125,7 +126,27 @@ export interface AgentFleetResponse {
       output?: string;
       details?: string;
     };
+    android_studio?: {
+      available: boolean;
+      details?: string;
+    };
   };
+}
+
+export interface AcpProfileItem {
+  id: string;
+  label: string;
+  tier: "pro" | "plus" | "standard";
+  app_data_dir: string;
+  priority: number;
+  enabled: boolean;
+  status: "active" | "cooldown" | "auth_required" | "disabled";
+  requests_count: number;
+  consecutive_failures: number;
+  cooldown_until: string | null;
+  last_used_at: string | null;
+  last_error: string | null;
+  login_command: string;
 }
 
 export interface OtelSpan {

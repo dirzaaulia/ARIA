@@ -133,8 +133,11 @@ export function ModelRegistrySection() {
                   </span>
                 </div>
                 <div className="text-[10px] font-mono text-zinc-500">
-                  health {Math.round(m.health_score)}% · bench {Math.round(m.benchmark_score)}% · latency{" "}
-                  {Math.round(m.avg_latency_ms)}ms
+                  health {Math.round(m.health_score)}% · bench {Math.round(m.benchmark_score)}% ·{" "}
+                  {typeof m.category_scores?.tool_calling === "number"
+                    ? `tools ${Math.round(m.category_scores.tool_calling)}% · `
+                    : ""}
+                  latency {Math.round(m.avg_latency_ms)}ms
                 </div>
               </div>
               <button

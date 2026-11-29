@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowUp, AudioLines, Loader2, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, AudioLines, Loader2, Mic, MicOff, Minimize2, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { ExecutionMode } from "@/shared/api/types";
+import type { EnginePreference, ExecutionMode } from "@/shared/api/types";
 import { cn } from "@/shared/lib/utils";
 import { useVoiceSpeech } from "./useVoiceSpeech";
 
@@ -11,9 +11,13 @@ interface PromptComposerProps {
   onPromptChange: (value: string) => void;
   mode: ExecutionMode;
   onModeChange: (mode: ExecutionMode) => void;
+  engine: EnginePreference;
+  onEngineChange: (engine: EnginePreference) => void;
   autoSpeak: boolean;
   onToggleAutoSpeak: () => void;
   onOpenVoiceModal: () => void;
+  onCompact?: () => void;
+  isCompacting?: boolean;
   onSubmit: () => void;
   isSending: boolean;
 }
@@ -25,14 +29,24 @@ const MODE_LABELS: Array<{ value: ExecutionMode; label: string }> = [
   { value: "mission", label: "Mission" },
 ];
 
+const ENGINE_LABELS: Array<{ value: EnginePreference; label: string }> = [
+  { value: "auto", label: "Engine: Auto" },
+  { value: "native", label: "Native $0" },
+  { value: "acp", label: "ACP Pool" },
+];
+
 export function PromptComposer({
   prompt,
   onPromptChange,
   mode,
   onModeChange,
+  engine,
+  onEngineChange,
   autoSpeak,
   onToggleAutoSpeak,
   onOpenVoiceModal,
+  onCompact,
+  isCompacting,
   onSubmit,
   isSending,
 }: PromptComposerProps) {
@@ -73,7 +87,7 @@ export function PromptComposer({
         />
 
         <div className="flex items-center justify-between gap-2 pt-1.5 mt-1 border-t border-zinc-800/50">
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-wrap">
             <select
               value={mode}
               onChange={(e) => onModeChange(e.target.value as ExecutionMode)}
@@ -86,6 +100,32 @@ export function PromptComposer({
                 </option>
               ))}
             </select>
+
+            <select
+              value={engine}
+              onChange={(e) => onEngineChange(e.target.value as EnginePreference)}
+              title="Coding agent engine preference"
+              className="bg-zinc-900/90 border border-zinc-800 rounded-md px-2 py-1 text-[11px] font-mono text-emerald-300 hover:text-white focus:outline-none cursor-pointer"
+            >
+              {ENGINE_LABELS.map((eOpt) => (
+                <option key={eOpt.value} value={eOpt.value}>
+                  {eOpt.label}
+                </option>
+              ))}
+            </select>
+
+            {onCompact && (
+              <button
+                type="button"
+                disabled={isCompacting}
+                onClick={onCompact}
+                title="Compact older conversation history into summary"
+                className="px-2 py-1 rounded-md text-[11px] font-mono text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+              >
+                <Minimize2 className="w-3 h-3 text-sky-400" />
+                <span className="hidden sm:inline">{isCompacting ? "..." : "Compact"}</span>
+              </button>
+            )}
 
             <button
               type="button"

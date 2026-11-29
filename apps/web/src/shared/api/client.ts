@@ -1,10 +1,12 @@
 import { req } from "./http";
 import type {
+  AcpProfileItem,
   AgentFleetResponse,
   ApprovalItem,
   Conversation,
   ConversationMessage,
   DiffResponse,
+  EnginePreference,
   ExecutionMode,
   FileTreeNode,
   HostBrowseResponse,
@@ -94,10 +96,15 @@ export const ariaApi = {
     req<{ deleted: boolean }>(`/api/conversations/${conversationId}`, { method: "DELETE" }),
   listMessages: (conversationId: string) =>
     req<ConversationMessage[]>(`/api/conversations/${conversationId}/messages`),
-  sendTurn: (conversationId: string, prompt: string, mode: ExecutionMode) =>
+  sendTurn: (conversationId: string, prompt: string, mode: ExecutionMode, engine: EnginePreference = "auto") =>
     req<{ mission_id: string; conversation_id: string; conversation_title: string }>(
       `/api/conversations/${conversationId}/turns`,
-      { method: "POST", body: JSON.stringify({ prompt, mode }) }
+      { method: "POST", body: JSON.stringify({ prompt, mode, engine }) }
+    ),
+  compactConversation: (conversationId: string) =>
+    req<{ compacted: boolean; source_messages: number; summary: string }>(
+      `/api/conversations/${conversationId}/compact`,
+      { method: "POST" }
     ),
   getConversationDiffs: (conversationId: string, filePath?: string) =>
     req<DiffResponse>(
@@ -139,6 +146,30 @@ export const ariaApi = {
     req<ModelQualificationResult>("/api/agents/fleet/qualify", {
       method: "POST",
       body: JSON.stringify({ registry_id: registryId }),
+    }),
+  listAcpProfiles: () => req<AcpProfileItem[]>("/api/agents/fleet/acp-profiles"),
+  upsertAcpProfile: (payload: {
+    id: string;
+    label: string;
+    tier: "pro" | "plus" | "standard";
+    app_data_dir: string;
+  }) =>
+    req<AcpProfileItem>("/api/agents/fleet/acp-profiles", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  patchAcpProfile: (profileId: string, payload: { enabled?: boolean; tier?: "pro" | "plus" | "standard" }) =>
+    req<AcpProfileItem>(`/api/agents/fleet/acp-profiles/${encodeURIComponent(profileId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  resetAcpProfile: (profileId: string) =>
+    req<AcpProfileItem>(`/api/agents/fleet/acp-profiles/${encodeURIComponent(profileId)}/reset`, {
+      method: "POST",
+    }),
+  deleteAcpProfile: (profileId: string) =>
+    req<{ deleted: boolean; id: string }>(`/api/agents/fleet/acp-profiles/${encodeURIComponent(profileId)}`, {
+      method: "DELETE",
     }),
   loginWithSession: (opts: { token?: string; magic_code?: string }) =>
     req<{ authenticated: boolean }>("/api/auth/session", {

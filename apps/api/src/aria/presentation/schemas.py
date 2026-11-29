@@ -9,6 +9,7 @@ class DispatchMissionRequest(BaseModel):
     workspace_id: str = Field(..., min_length=1)
     objective: str = Field(..., min_length=3)
     mode: Literal["auto", "direct", "team", "mission"] = "auto"
+    engine: Literal["auto", "acp", "native"] = "auto"
 
 
 class RegisterWorkspaceRequest(BaseModel):
@@ -58,6 +59,7 @@ class RenameConversationRequest(BaseModel):
 class SendTurnRequest(BaseModel):
     prompt: str = Field(..., min_length=1)
     mode: Literal["auto", "direct", "team", "mission"] = "auto"
+    engine: Literal["auto", "acp", "native"] = "auto"
 
 
 class ApprovalDecisionRequest(BaseModel):

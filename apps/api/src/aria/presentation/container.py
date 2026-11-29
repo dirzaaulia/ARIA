@@ -10,17 +10,21 @@ from aria.application.context.context_engine import ContextEngine
 from aria.application.orchestration.langgraph_engine import LangGraphOrchestrator
 from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.application.quality.quality_gate import QualityGateService
+from aria.application.services.compaction import ConversationCompactor
 from aria.application.services.conversation_service import ConversationService
 from aria.application.services.mission_service import MissionService
 from aria.domain.events import DomainEvent, EventKind
 from aria.infrastructure.acp.antigravity_adapter import AntigravityACPAdapter
+from aria.infrastructure.agent.native_coding_agent import NativeCodingAgent
 from aria.infrastructure.android.android_toolkit import AndroidAndStackVerifier
 from aria.infrastructure.config.settings import Settings, get_settings
 from aria.infrastructure.git.worktree_manager import GitWorktreeManager
 from aria.infrastructure.llm.discovery_engine import ModelDiscoveryEngine
+from aria.infrastructure.llm.maintenance_worker import ModelMaintenanceWorker
 from aria.infrastructure.llm.qualification import ModelQualificationService
 from aria.infrastructure.llm.zero_cost_router import ZeroCostLLMRouter
 from aria.infrastructure.mcp.mcp_registry import MCPRegistry
+from aria.infrastructure.persistence.acp_profile_repo import PostgresACPProfileRepo
 from aria.infrastructure.persistence.conversation_repo import PostgresConversationRepo
 from aria.infrastructure.persistence.database import DatabaseManager
 from aria.infrastructure.persistence.mission_repo import PostgresMissionRepo
@@ -78,18 +82,26 @@ class AppContainer:
         self.workspace_repo = PostgresWorkspaceRepo(self.db.session_factory)
         self.memory_repo = PgVectorMemoryRepo(self.db.session_factory, self.settings.embed_model_name)
         self.model_registry_repo = PostgresModelRegistryRepo(self.db.session_factory)
+        self.acp_profile_repo = PostgresACPProfileRepo(self.db.session_factory)
         self.telemetry = OTelPostgresRecorder(self.db.session_factory)
         self.event_bus = LiveEventBus(self.mission_repo)
 
         self.mcp_registry = MCPRegistry(self.settings.mcp_config_path)
-        self.acp_gateway = AntigravityACPAdapter(self.settings, mcp_registry=self.mcp_registry)
+        self.acp_gateway = AntigravityACPAdapter(
+            self.settings, mcp_registry=self.mcp_registry, profile_repo=self.acp_profile_repo
+        )
         self.llm_router = ZeroCostLLMRouter(self.settings, registry=self.model_registry_repo)
+        self.native_agent = NativeCodingAgent(self.settings, self.llm_router, mcp_registry=self.mcp_registry)
         self.model_discovery = ModelDiscoveryEngine(self.settings, registry=self.model_registry_repo)
         self.model_qualifier = ModelQualificationService(self.settings, registry=self.model_registry_repo)
+        self.model_maintenance = ModelMaintenanceWorker(
+            self.settings, self.model_discovery, self.model_qualifier, self.model_registry_repo
+        )
         self.verifier = AndroidAndStackVerifier()
         self.worktrees = GitWorktreeManager(self.settings.worktree_folder_name)
 
         self.context_engine = ContextEngine(self.memory_repo)
+        self.compactor = ConversationCompactor(self.llm_router)
         self.strategy = OrchestrationStrategy(self.llm_router)
         self.quality_gate = QualityGateService(self.verifier, self.worktrees, self.llm_router)
         self.mission_service: MissionService | None = None
@@ -114,6 +126,7 @@ class AppContainer:
             telemetry=self.telemetry,
             memory=self.memory_repo,
             permission_waiter=_wait_perm,
+            native_agent=self.native_agent,
         )
         self.mission_service = MissionService(
             repo=self.mission_repo,
@@ -128,8 +141,11 @@ class AppContainer:
             convs=self.conversation_repo,
             missions=self.mission_service,
             workspaces=self.worktrees,
+            compactor=self.compactor,
         )
+        await self.acp_profile_repo.seed_default_profiles(self.settings)
         await self.mission_service.reconcile_orphaned_missions()
+        self.model_maintenance.start()
         if self.settings.api_token:
             from aria.presentation.auth import session_auth_store
 
@@ -138,6 +154,7 @@ class AppContainer:
             logging.getLogger("aria.auth").info("One-click Magic Login URL: %s/?magic=%s", base, code)
 
     async def shutdown(self) -> None:
+        await self.model_maintenance.stop()
         if self.mission_service is not None:
             await self.mission_service.shutdown()
         await self.db.shutdown()

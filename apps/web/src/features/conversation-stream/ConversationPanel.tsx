@@ -5,7 +5,7 @@ import { AlertTriangle, FileDiff, GitBranch, Loader2, ShieldAlert, Square } from
 import { useEffect, useRef, useState } from "react";
 import { useControlStore } from "@/entities/control-plane/store";
 import { ariaApi } from "@/shared/api/client";
-import type { ExecutionMode } from "@/shared/api/types";
+import type { EnginePreference, ExecutionMode } from "@/shared/api/types";
 import { CollapsibleResponseBody } from "./CollapsibleResponseBody";
 import { ConversationMessageCard } from "./ConversationMessageCard";
 import { PromptComposer } from "./PromptComposer";
@@ -19,6 +19,7 @@ export function ConversationPanel() {
     useControlStore();
   const [prompt, setPrompt] = useState("");
   const [mode, setMode] = useState<ExecutionMode>("auto");
+  const [engine, setEngine] = useState<EnginePreference>("auto");
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -76,7 +77,7 @@ export function ConversationPanel() {
         setConversation(activeWorkspaceId, created.id);
         qc.invalidateQueries({ queryKey: ["conversations", activeWorkspaceId] });
       }
-      return ariaApi.sendTurn(convId, text, mode);
+      return ariaApi.sendTurn(convId, text, mode, engine);
     },
     onSuccess: (_res, overrideText) => {
       if (!overrideText) setPrompt("");
@@ -94,7 +95,14 @@ export function ConversationPanel() {
     },
   });
 
-  const actionError = sendMut.error ?? cancelMut.error;
+  const compactMut = useMutation({
+    mutationFn: () => ariaApi.compactConversation(activeConversationId!),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["messages", activeConversationId] });
+    },
+  });
+
+  const actionError = sendMut.error ?? cancelMut.error ?? compactMut.error;
 
   if (!activeWorkspaceId) {
     return (
@@ -202,9 +210,13 @@ export function ConversationPanel() {
         onPromptChange={setPrompt}
         mode={mode}
         onModeChange={setMode}
+        engine={engine}
+        onEngineChange={setEngine}
         autoSpeak={autoSpeak}
         onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
         onOpenVoiceModal={() => setVoiceModalOpen(true)}
+        onCompact={activeConversationId ? () => compactMut.mutate() : undefined}
+        isCompacting={compactMut.isPending}
         onSubmit={() => sendMut.mutate(undefined)}
         isSending={sendMut.isPending}
       />

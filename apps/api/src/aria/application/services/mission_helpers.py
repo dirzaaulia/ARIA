@@ -8,13 +8,17 @@ from aria.domain.entities import Mission, MissionStatus, WorktreeSession
 from aria.domain.ports import ConversationRepoPort, MissionRepoPort
 
 
-def initial_mission_state(mission: Mission, conversation_history: str = "") -> MissionGraphState:
+def initial_mission_state(
+    mission: Mission, conversation_history: str = "", engine: str = "auto"
+) -> MissionGraphState:
     return {
         "mission_id": mission.id,
         "workspace_id": mission.workspace_id,
         "worktree_path": mission.worktree_path or ".",
         "objective": mission.objective,
         "mode": mission.mode.value,
+        "engine": engine,
+        "engine_used": "",
         "conversation_history": conversation_history,
         "plan_steps": [],
         "context_text": "",

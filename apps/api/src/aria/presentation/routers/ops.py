@@ -52,13 +52,21 @@ async def resolve_approval(
 async def get_agent_fleet(request: Request) -> dict[str, Any]:
     c = _container(request)
     acp_caps = await c.acp_gateway.discover()
+    agents = [asdict(acp_caps)]
+    if (native := getattr(c, "native_agent", None)) is not None:
+        agents.append(asdict(await native.discover()))
     android_info = await c.verifier.android_status()
+    studio_info = (
+        await c.verifier.android_studio_status()
+        if hasattr(c.verifier, "android_studio_status")
+        else {"available": False}
+    )
     mcp_servers = await c.mcp_registry.list_servers()
     return {
-        "acp_agents": [asdict(acp_caps)],
+        "acp_agents": agents,
         "llm_providers": c.llm_router.provider_status(),
         "mcp_servers": mcp_servers,
-        "toolchains": {"android_cli": android_info},
+        "toolchains": {"android_cli": android_info, "android_studio": studio_info},
     }
 
 

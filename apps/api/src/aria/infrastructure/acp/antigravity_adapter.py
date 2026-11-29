@@ -1,55 +1,35 @@
-"""Official Antigravity CLI (`agy acp`) adapter via `agent-client-protocol` SDK."""
+"""Official Antigravity CLI (`agy acp`) adapter with Pro/Plus Tier-Weighted Round-Robin."""
 
 import asyncio
-import logging
-import os
-import shutil
-import sys
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
 
-from acp import Client, spawn_agent_process
-from acp.schema import McpServerStdio, TextContentBlock
+from acp.schema import McpServerStdio
 
-from aria.domain.entities import AgentCapabilities, AgentRole, AgentTaskResult, ApprovalRequest
-from aria.domain.events import DomainEvent
-from aria.domain.ports import MCPPort
-from aria.infrastructure.acp.acp_client_handler import BridgeACPClient
+from aria.domain.acp_profiles import ACPProfile, classify_acp_error, select_next_acp_profile
+from aria.domain.entities import AgentCapabilities, AgentRole, AgentTaskResult
+from aria.domain.events import DomainEvent, EventKind
+from aria.domain.ports import ACPProfileRepoPort, ApprovalCallback, MCPPort
+from aria.infrastructure.acp.acp_runner import resolve_agy_binary, run_acp_stdio_attempt
 from aria.infrastructure.config.settings import Settings
 
-logger = logging.getLogger("aria.acp_adapter")
-
-
-def resolve_agy_binary(configured: str = "") -> Path | None:
-    if configured and Path(configured).exists():
-        return Path(configured)
-    found = shutil.which("agy")
-    if found:
-        return Path(found)
-    if sys.platform == "win32":
-        win_default = Path.home() / "AppData" / "Local" / "agy" / "bin" / "agy.exe"
-        if win_default.exists():
-            return win_default
-    else:
-        for candidate in (
-            Path.home() / ".local" / "bin" / "agy",
-            Path.home() / ".agy" / "bin" / "agy",
-            Path("/opt/homebrew/bin/agy"),
-            Path("/usr/local/bin/agy"),
-        ):
-            if candidate.exists():
-                return candidate
-    return None
+resolve_agy_binary = resolve_agy_binary
 
 
 class AntigravityACPAdapter:
-    """Implements AgentGatewayPort using official `agy acp` via JSON-RPC stdio."""
+    """Implements AgentGatewayPort using `agy acp` across Pro -> Plus round-robin profiles."""
 
-    def __init__(self, settings: Settings, mcp_registry: MCPPort | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        mcp_registry: MCPPort | None = None,
+        profile_repo: ACPProfileRepoPort | None = None,
+    ) -> None:
         self._settings = settings
         self._mcp = mcp_registry
+        self._profiles = profile_repo
         self._sessions: dict[str, Path] = {}
         self._cancel_flags: dict[str, asyncio.Event] = {}
 
@@ -91,13 +71,19 @@ class AntigravityACPAdapter:
             if s.get("enabled", True)
         ]
 
+    async def _next_profile(self, tried_ids: set[str]) -> ACPProfile | None:
+        if self._profiles is None:
+            return None
+        all_profiles = await self._profiles.list_profiles()
+        return select_next_acp_profile(all_profiles, datetime.now(UTC), exclude_ids=tried_ids)
+
     async def run_task(
         self,
         session_id: str,
         prompt: str,
         role: AgentRole,
         on_event: Callable[[DomainEvent], Awaitable[None]],
-        on_permission: Callable[[ApprovalRequest], Awaitable[bool]],
+        on_permission: ApprovalCallback,
         mission_id: str,
     ) -> AgentTaskResult:
         exe = resolve_agy_binary(self._settings.agy_binary)
@@ -112,55 +98,79 @@ class AntigravityACPAdapter:
             )
 
         cancel_ev = self._cancel_flags.setdefault(session_id, asyncio.Event())
-        handler = BridgeACPClient(mission_id, role, cwd, on_event, on_permission)
-        args = ["acp", "--stdio", f"--app-data-dir={self._settings.agy_app_data_dir}"]
         mcp_servers = await self._build_mcp_servers()
-        try:
-            async with spawn_agent_process(
-                lambda _conn: cast(Client, handler),
-                str(exe),
-                *args,
-                env=dict(os.environ),
-                cwd=str(cwd),
-            ) as (conn, proc):
-                await conn.initialize(protocol_version=1)
-                sess = await conn.new_session(cwd=str(cwd), mcp_servers=list(mcp_servers))
-                prompt_task = asyncio.create_task(
-                    conn.prompt(
-                        session_id=sess.session_id,
-                        prompt=[TextContentBlock(type="text", text=prompt)],
-                    )
-                )
-                cancel_task = asyncio.create_task(cancel_ev.wait())
-                done, pending = await asyncio.wait(
-                    {prompt_task, cancel_task},
-                    timeout=self._settings.acp_task_timeout_s,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                for p in pending:
-                    p.cancel()
-                if cancel_task in done or prompt_task not in done:
-                    if proc.returncode is None:
-                        proc.terminate()
-                    reason = "Cancelled by user" if cancel_ev.is_set() else "ACP task timed out"
-                    return AgentTaskResult(
-                        agent_id="antigravity-acp", role=role, content="", success=False, error=reason
-                    )
-                await prompt_task
-                await handler.flush_buffers(sess.session_id)
-                await handler.finalize_open_calls()
-            return AgentTaskResult(
-                agent_id="antigravity-acp",
+
+        if self._profiles is None:
+            return await run_acp_stdio_attempt(
+                exe=exe,
+                app_data_dir=self._settings.agy_app_data_dir,
+                cwd=cwd,
+                mcp_servers=mcp_servers,
+                prompt=prompt,
                 role=role,
-                content="".join(handler.collected_chunks).strip() or "Completed via agy acp.",
-                files_modified=tuple(handler.files_modified),
-                success=True,
+                on_event=on_event,
+                on_permission=on_permission,
+                mission_id=mission_id,
+                cancel_ev=cancel_ev,
+                timeout_s=self._settings.acp_task_timeout_s,
             )
-        except Exception as exc:
-            logger.exception("ACP execution failed")
-            return AgentTaskResult(
-                agent_id="antigravity-acp", role=role, content="", success=False, error=str(exc)
+
+        tried_ids: set[str] = set()
+        errors: list[str] = []
+        while not cancel_ev.is_set():
+            profile = await self._next_profile(tried_ids)
+            if profile is None:
+                break
+            tried_ids.add(profile.id)
+            await on_event(
+                DomainEvent(
+                    mission_id=mission_id,
+                    kind=EventKind.THOUGHT_DELTA,
+                    agent_role=role.value,
+                    payload={
+                        "text": f"[ACP Pool] Using profile '{profile.label}' ({profile.tier.value})...\n"
+                    },
+                )
             )
+            res = await run_acp_stdio_attempt(
+                exe=exe,
+                app_data_dir=profile.app_data_dir,
+                cwd=cwd,
+                mcp_servers=mcp_servers,
+                prompt=prompt,
+                role=role,
+                on_event=on_event,
+                on_permission=on_permission,
+                mission_id=mission_id,
+                cancel_ev=cancel_ev,
+                timeout_s=self._settings.acp_task_timeout_s,
+            )
+            if res.success:
+                await self._profiles.record_usage(profile.id)
+                return res
+            err_msg = res.error or "Unknown ACP failure"
+            if err_msg == "Cancelled by user":
+                return res
+            decision = classify_acp_error(
+                err_msg,
+                rate_limit_s=self._settings.acp_rate_limit_cooldown_s,
+                quota_s=self._settings.acp_quota_cooldown_s,
+            )
+            await self._profiles.record_failure(
+                profile.id, decision.next_status, decision.cooldown_seconds, err_msg
+            )
+            errors.append(f"{profile.id}({decision.category}): {err_msg}")
+            if res.files_modified:
+                return res
+
+        return AgentTaskResult(
+            agent_id="antigravity-acp",
+            role=role,
+            content="",
+            success=False,
+            error="All Antigravity ACP profiles exhausted or unavailable: "
+            + ("; ".join(errors) or "none active"),
+        )
 
     async def cancel(self, session_id: str) -> None:
         if ev := self._cancel_flags.get(session_id):

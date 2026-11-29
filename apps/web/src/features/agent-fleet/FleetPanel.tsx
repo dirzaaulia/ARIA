@@ -5,6 +5,7 @@ import { Bot, Cpu, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { ariaApi } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
+import { AcpProfilePoolSection } from "./AcpProfilePoolSection";
 import { ModelRegistrySection } from "./ModelRegistrySection";
 
 export function FleetPanel() {
@@ -116,6 +117,8 @@ export function FleetPanel() {
         </div>
       </section>
 
+      <AcpProfilePoolSection />
+
       <ModelRegistrySection />
 
       <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
@@ -173,9 +176,17 @@ export function FleetPanel() {
         <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
           <Smartphone className="w-3.5 h-3.5" /> Android Studio Official CLI Toolchain
         </h3>
-        <div className="p-3 rounded bg-black border border-zinc-900 text-xs font-mono text-zinc-300">
-          Status: {fleet.toolchains.android_cli.available ? "READY" : "NOT INSTALLED"}{" "}
-          {fleet.toolchains.android_cli.binary && `(${fleet.toolchains.android_cli.binary})`}
+        <div className="p-3 rounded bg-black border border-zinc-900 text-xs font-mono text-zinc-300 space-y-1">
+          <div>
+            CLI: {fleet.toolchains.android_cli.available ? "READY" : "NOT INSTALLED"}{" "}
+            {fleet.toolchains.android_cli.binary && `(${fleet.toolchains.android_cli.binary})`}
+          </div>
+          {fleet.toolchains.android_studio && (
+            <div className="text-[11px] text-zinc-400">
+              Studio Bridge: {fleet.toolchains.android_studio.available ? "CONNECTED" : "OFFLINE"}{" "}
+              {fleet.toolchains.android_studio.details ? `— ${fleet.toolchains.android_studio.details}` : ""}
+            </div>
+          )}
         </div>
       </section>
     </div>

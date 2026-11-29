@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     mcp_config_path: str = "mcp_servers.json"
     max_verify_retries: int = 2
     acp_task_timeout_s: float = 600.0
+    agy_profiles: str = ""
+    acp_rate_limit_cooldown_s: int = 900
+    acp_quota_cooldown_s: int = 3600
+    auto_qualify_enabled: bool = True
+    auto_qualify_interval_s: int = 21600
+    auto_qualify_batch_size: int = 4
+    native_agent_max_steps: int = 18
 
     # Non-prefixed $0 Tier A & Tier B provider keys read from environment / .env
     gemini_api_key: str = ""

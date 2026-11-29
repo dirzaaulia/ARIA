@@ -4,6 +4,8 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Protocol
 
+from aria.domain.acp_profiles import ACPProfile, ACPProfileStatus
+from aria.domain.agent_tools import LLMMessage, LLMToolResponse, ToolSpec
 from aria.domain.entities import (
     AgentCapabilities,
     AgentRole,
@@ -21,6 +23,8 @@ from aria.domain.entities import (
 )
 from aria.domain.events import DomainEvent
 from aria.domain.model_registry import ModelLifecycle, RegisteredModel
+
+ApprovalCallback = Callable[[ApprovalRequest], Awaitable[bool]]
 
 
 class AgentGatewayPort(Protocol):
@@ -41,6 +45,17 @@ class AgentGatewayPort(Protocol):
 
 class LLMRouterPort(Protocol):
     async def complete(self, system: str, prompt: str, role: AgentRole) -> dict[str, Any]: ...
+    def provider_status(self) -> list[dict[str, Any]]: ...
+
+
+class ToolLLMRouterPort(Protocol):
+    async def complete(self, system: str, prompt: str, role: AgentRole) -> dict[str, Any]: ...
+    async def complete_with_tools(
+        self,
+        messages: list[LLMMessage],
+        tools: list[ToolSpec],
+        role: AgentRole,
+    ) -> LLMToolResponse: ...
     def provider_status(self) -> list[dict[str, Any]]: ...
 
 
@@ -147,3 +162,19 @@ class ModelRegistryPort(Protocol):
         category_scores: dict[str, float],
         avg_latency_ms: float,
     ) -> None: ...
+
+
+class ACPProfileRepoPort(Protocol):
+    async def list_profiles(self) -> list[ACPProfile]: ...
+    async def get_profile(self, profile_id: str) -> ACPProfile | None: ...
+    async def upsert_profile(self, profile: ACPProfile) -> ACPProfile: ...
+    async def delete_profile(self, profile_id: str) -> bool: ...
+    async def record_usage(self, profile_id: str) -> None: ...
+    async def record_failure(
+        self,
+        profile_id: str,
+        status: ACPProfileStatus,
+        cooldown_seconds: float,
+        error: str,
+    ) -> None: ...
+    async def reset_health(self, profile_id: str) -> ACPProfile | None: ...

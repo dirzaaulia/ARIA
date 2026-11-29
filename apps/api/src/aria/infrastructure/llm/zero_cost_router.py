@@ -1,39 +1,38 @@
-"""Zero-cost REST LLM failover router with registry ranking, trust isolation & failure policy."""
+"""Zero-cost REST LLM failover router with registry ranking, tool-calling & trust isolation."""
 
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from aria.domain.agent_tools import LLMMessage, LLMToolResponse, ToolSpec
 from aria.domain.entities import AgentRole
-from aria.domain.model_registry import (
-    ModelLifecycle,
-    RegisteredModel,
-    TrustIsolationPolicy,
-    role_to_category,
-)
+from aria.domain.model_registry import TrustIsolationPolicy
 from aria.domain.ports import ModelRegistryPort
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.llm.circuit_breaker import ProviderCircuitBreaker, retry_transient
 from aria.infrastructure.llm.discovery_engine import ModelDiscoveryEngine
 from aria.infrastructure.llm.failure_policy import classify_failure
-from aria.infrastructure.llm.http_caller import call_gemini_rest, call_openai_compat_rest
-from aria.infrastructure.llm.provider_catalog import (
-    GATEWAY_BY_ID,
-    GATEWAY_SPECS,
-    resolve_gateway_key,
-    resolve_gateway_url,
+from aria.infrastructure.llm.http_caller import (
+    call_gemini_rest,
+    call_gemini_tools,
+    call_openai_compat_rest,
+    call_openai_compat_tools,
+)
+from aria.infrastructure.llm.provider_catalog import GATEWAY_BY_ID, resolve_gateway_key
+from aria.infrastructure.llm.router_helpers import (
+    format_provider_status,
+    rank_registry_models,
+    resolve_registry_endpoint,
+    static_gateway_entries,
 )
 
 logger = logging.getLogger("aria.llm_router")
 
 
-def _split_models(raw: str) -> list[str]:
-    return [m.strip() for m in raw.split(",") if m.strip()]
-
-
 class ZeroCostLLMRouter:
-    """Implements LLMRouterPort across Tier A/B $0 gateways with health & trust isolation."""
+    """Implements LLMRouterPort & ToolLLMRouterPort across Tier A/B $0 gateways."""
 
     def __init__(
         self,
@@ -46,54 +45,29 @@ class ZeroCostLLMRouter:
         self._registry = registry
 
     def provider_status(self) -> list[dict[str, Any]]:
-        chains = {
-            "gemini": _split_models(self._settings.gemini_models),
-            "groq": _split_models(self._settings.groq_models),
-            "openrouter": _split_models(self._settings.openrouter_models),
-        }
-        out: list[dict[str, Any]] = []
-        for spec in GATEWAY_SPECS:
-            key = resolve_gateway_key(spec, self._settings)
-            configured = bool(key) or spec.allows_anonymous_chat
-            models = chains.get(spec.id, list(spec.default_models))
-            primary = models[0] if models else ""
-            pid = f"{spec.id}-free" if spec.id in chains else spec.id
-            snap = self._breaker.snapshot(f"{pid}:{primary}" if primary else pid)
-            out.append(
-                {
-                    "id": pid,
-                    "name": spec.name,
-                    "tier": spec.tier,
-                    "model": " -> ".join(models),
-                    "configured": configured,
-                    "cost": "$0",
-                    "circuit_state": snap["state"],
-                    "failures": snap["failures"],
-                    "last_error": snap["last_error"],
-                }
-            )
-        return out
+        return format_provider_status(self._settings, self._breaker)
 
-    async def complete(self, system: str, prompt: str, role: AgentRole) -> dict[str, Any]:
+    async def _run_ranked(
+        self,
+        candidates: list[tuple[str, str | None, Callable[[], Awaitable[Any]]]],
+        role: AgentRole,
+        validator: Callable[[Any], bool],
+    ) -> Any:
         errors: list[str] = []
         t0 = time.perf_counter()
-        has_private = TrustIsolationPolicy.contains_private_context(system, prompt)
-        candidates = await self._select_candidates(system, prompt, role, has_private)
-
         for key, reg_id, caller in candidates:
             if not self._breaker.allow_request(key):
                 errors.append(f"{key}: circuit_open")
                 continue
             try:
                 res = await retry_transient(caller)
-                if not str(res.get("content", "")).strip():
+                if not validator(res):
                     raise ValueError("Empty response anomaly from provider")
                 ms = round((time.perf_counter() - t0) * 1000, 1)
                 self._breaker.record_success(key)
                 if reg_id and self._registry is not None:
                     await self._registry.update_health(reg_id, success=True, latency_ms=ms)
-                res["latency_ms"] = ms
-                return res
+                return res, ms
             except Exception as exc:
                 empty = "Empty response anomaly" in str(exc)
                 action = classify_failure(exc, empty_response=empty)
@@ -109,102 +83,120 @@ class ZeroCostLLMRouter:
                 errors.append(f"{key}: {exc}")
         raise RuntimeError(f"All $0 REST LLM providers unavailable for {role.value}: {'; '.join(errors)}")
 
-    async def _select_candidates(
-        self, system: str, prompt: str, role: AgentRole, has_private: bool
-    ) -> list[tuple[str, str | None, Any]]:
-        out: list[tuple[str, str | None, Any]] = []
-        seen_keys: set[str] = set()
-        if self._registry is not None:
-            cat = role_to_category(role).value
-            now = datetime.now(UTC)
-            models = await self._registry.list_models()
-            eligible = [
-                m
-                for m in models
-                if m.status in (ModelLifecycle.ACTIVE, ModelLifecycle.QUALIFIED)
-                and TrustIsolationPolicy.is_allowed(m, has_private)
-                and (m.cooldown_until is None or m.cooldown_until <= now)
-            ]
-            eligible.sort(
-                key=lambda m: (m.category_scores.get(cat, m.benchmark_score), m.health_score, m.priority),
-                reverse=True,
-            )
-            for m in eligible:
-                if caller := self._make_registry_caller(m, system, prompt):
-                    ckey = f"{m.gateway}:{m.model_id}"
-                    seen_keys.add(ckey)
-                    out.append((ckey, m.id, caller))
+    async def complete(self, system: str, prompt: str, role: AgentRole) -> dict[str, Any]:
+        has_private = TrustIsolationPolicy.contains_private_context(system, prompt)
+        candidates = await self._select_text_candidates(system, prompt, role, has_private)
+        res, ms = await self._run_ranked(
+            candidates, role, lambda r: bool(str(r.get("content", "")).strip())
+        )
+        res["latency_ms"] = ms
+        return res
 
-        for ckey, caller in self._build_static_candidates(system, prompt, has_private):
-            if ckey not in seen_keys:
-                out.append((ckey, None, caller))
+    async def complete_with_tools(
+        self,
+        messages: list[LLMMessage],
+        tools: list[ToolSpec],
+        role: AgentRole,
+    ) -> LLMToolResponse:
+        joined = "\n".join(m.content for m in messages if m.content)
+        has_private = TrustIsolationPolicy.contains_private_context("", joined)
+        candidates = await self._select_tool_candidates(messages, tools, role, has_private)
+        res, _ms = await self._run_ranked(
+            candidates, role, lambda r: bool(r.tool_calls or str(r.content).strip())
+        )
+        return res
+
+    async def _select_text_candidates(
+        self, system: str, prompt: str, role: AgentRole, has_private: bool
+    ) -> list[tuple[str, str | None, Callable[[], Awaitable[dict[str, Any]]]]]:
+        out: list[tuple[str, str | None, Callable[[], Awaitable[dict[str, Any]]]]] = []
+        seen: set[str] = set()
+        if self._registry is not None:
+            models = rank_registry_models(
+                await self._registry.list_models(), role, has_private, datetime.now(UTC)
+            )
+            for m in models:
+                if ep := resolve_registry_endpoint(m, self._settings):
+                    gw_id, chat_url, key = ep
+                    ckey = f"{m.gateway}:{m.model_id}"
+                    seen.add(ckey)
+                    if gw_id == "gemini":
+                        out.append(
+                            (ckey, m.id, lambda mdl=m.model_id: self._call_gemini(system, prompt, mdl))
+                        )
+                    else:
+                        out.append(
+                            (
+                                ckey,
+                                m.id,
+                                lambda u=chat_url, k=key, mdl=m.model_id, g=gw_id: self._call_openai_compat(
+                                    u, k, mdl, system, prompt, g
+                                ),
+                            )
+                        )
+        for ckey, gw_id, pid, chat_url, mdl in static_gateway_entries(self._settings, has_private):
+            if ckey in seen:
+                continue
+            key = resolve_gateway_key(GATEWAY_BY_ID[gw_id], self._settings)
+            if gw_id == "gemini":
+                out.append((ckey, None, lambda m_id=mdl: self._call_gemini(system, prompt, m_id)))
+            else:
+                out.append(
+                    (
+                        ckey,
+                        None,
+                        lambda u=chat_url, k=key, m_id=mdl, g=pid: self._call_openai_compat(
+                            u, k, m_id, system, prompt, g
+                        ),
+                    )
+                )
         return out
 
-    def _make_registry_caller(self, m: RegisteredModel, system: str, prompt: str) -> Any:
-        spec = GATEWAY_BY_ID.get(m.gateway)
-        if spec is None:
-            return None
-        key = resolve_gateway_key(spec, self._settings)
-        url = resolve_gateway_url(spec, self._settings)
-        if not url or (not key and not spec.allows_anonymous_chat):
-            return None
-        if spec.id == "gemini":
-            return lambda mdl=m.model_id: self._call_gemini(system, prompt, mdl)
-        chat_url = f"{url.rstrip('/')}/chat/completions"
-        return lambda u=chat_url, k=key, mdl=m.model_id, g=spec.id: (
-            self._call_openai_compat(u, k, mdl, system, prompt, g)
-        )
-
-    def _build_static_candidates(self, system: str, prompt: str, has_private: bool) -> list[tuple[str, Any]]:
-        out: list[tuple[str, Any]] = []
-        if self._settings.gemini_api_key:
-            for m in _split_models(self._settings.gemini_models):
-                out.append((f"gemini-free:{m}", lambda mdl=m: self._call_gemini(system, prompt, mdl)))
-        if self._settings.groq_api_key:
-            for m in _split_models(self._settings.groq_models):
+    async def _select_tool_candidates(
+        self,
+        messages: list[LLMMessage],
+        tools: list[ToolSpec],
+        role: AgentRole,
+        has_private: bool,
+    ) -> list[tuple[str, str | None, Callable[[], Awaitable[LLMToolResponse]]]]:
+        out: list[tuple[str, str | None, Callable[[], Awaitable[LLMToolResponse]]]] = []
+        seen: set[str] = set()
+        if self._registry is not None:
+            models = rank_registry_models(
+                await self._registry.list_models(), role, has_private, datetime.now(UTC), require_tools=True
+            )
+            for m in models:
+                if ep := resolve_registry_endpoint(m, self._settings):
+                    gw_id, chat_url, key = ep
+                    ckey = f"{m.gateway}:{m.model_id}"
+                    seen.add(ckey)
+                    if gw_id == "gemini":
+                        out.append(
+                            (ckey, m.id, lambda mdl=m.model_id: self._call_gemini_tools(messages, tools, mdl))
+                        )
+                    else:
+                        out.append(
+                            (
+                                ckey,
+                                m.id,
+                                lambda u=chat_url, k=key, mdl=m.model_id, g=gw_id: (
+                                    self._call_openai_compat_tools(u, k, mdl, messages, tools, g)
+                                ),
+                            )
+                        )
+        for ckey, gw_id, pid, chat_url, mdl in static_gateway_entries(self._settings, has_private):
+            if ckey in seen:
+                continue
+            key = resolve_gateway_key(GATEWAY_BY_ID[gw_id], self._settings)
+            if gw_id == "gemini":
+                out.append((ckey, None, lambda m_id=mdl: self._call_gemini_tools(messages, tools, m_id)))
+            else:
                 out.append(
                     (
-                        f"groq-free:{m}",
-                        lambda mdl=m: self._call_openai_compat(
-                            "https://api.groq.com/openai/v1/chat/completions",
-                            self._settings.groq_api_key,
-                            mdl,
-                            system,
-                            prompt,
-                            "groq-free",
-                        ),
-                    )
-                )
-        if self._settings.openrouter_api_key:
-            for m in _split_models(self._settings.openrouter_models):
-                out.append(
-                    (
-                        f"openrouter-free:{m}",
-                        lambda mdl=m: self._call_openai_compat(
-                            "https://openrouter.ai/api/v1/chat/completions",
-                            self._settings.openrouter_api_key,
-                            mdl,
-                            system,
-                            prompt,
-                            "openrouter-free",
-                        ),
-                    )
-                )
-        for spec in GATEWAY_SPECS:
-            if spec.id in {"gemini", "groq", "openrouter"}:
-                continue
-            if has_private and spec.default_trust_tier.value == "untrusted_stealth":
-                continue
-            key, url = resolve_gateway_key(spec, self._settings), resolve_gateway_url(spec, self._settings)
-            if not url or (not key and not spec.allows_anonymous_chat):
-                continue
-            chat_url = f"{url.rstrip('/')}/chat/completions"
-            for m in spec.default_models:
-                out.append(
-                    (
-                        f"{spec.id}:{m}",
-                        lambda u=chat_url, k=key, mdl=m, g=spec.id: (
-                            self._call_openai_compat(u, k, mdl, system, prompt, g)
+                        ckey,
+                        None,
+                        lambda u=chat_url, k=key, m_id=mdl, g=pid: self._call_openai_compat_tools(
+                            u, k, m_id, messages, tools, g
                         ),
                     )
                 )
@@ -222,3 +214,19 @@ class ZeroCostLLMRouter:
         self, url: str, key: str, model: str, system: str, prompt: str, provider_id: str
     ) -> dict[str, Any]:
         return await call_openai_compat_rest(url, key, model, system, prompt, provider_id)
+
+    async def _call_gemini_tools(
+        self, messages: list[LLMMessage], tools: list[ToolSpec], model: str = "gemini-3-flash-preview"
+    ) -> LLMToolResponse:
+        return await call_gemini_tools(self._settings.gemini_api_key, model, messages, tools)
+
+    async def _call_openai_compat_tools(
+        self,
+        url: str,
+        key: str,
+        model: str,
+        messages: list[LLMMessage],
+        tools: list[ToolSpec],
+        provider_id: str,
+    ) -> LLMToolResponse:
+        return await call_openai_compat_tools(url, key, model, messages, tools, provider_id)

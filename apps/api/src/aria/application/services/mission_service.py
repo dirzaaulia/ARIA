@@ -89,6 +89,7 @@ class MissionService:
         worktree_session: WorktreeSession | None = None,
         conversation_history: str = "",
         on_complete: Callable[[Mission, dict[str, Any]], Awaitable[None]] | None = None,
+        engine: str = "auto",
     ) -> Mission:
         mission_id = f"msn-{uuid.uuid4().hex[:10]}"
         mode = self._strategy.resolve_mode(objective, requested_mode)
@@ -115,13 +116,15 @@ class MissionService:
                 payload={"worktree_path": str(wt.worktree_path), "branch": wt.branch_name},
             )
         )
-        task = asyncio.create_task(self._execute_mission(mission, conversation_history))
+        task = asyncio.create_task(self._execute_mission(mission, conversation_history, engine))
         self._tasks[mission_id] = task
         task.add_done_callback(lambda _t: self._tasks.pop(mission_id, None))
         return mission
 
-    async def _execute_mission(self, mission: Mission, conversation_history: str = "") -> None:
-        state = initial_mission_state(mission, conversation_history)
+    async def _execute_mission(
+        self, mission: Mission, conversation_history: str = "", engine: str = "auto"
+    ) -> None:
+        state = initial_mission_state(mission, conversation_history, engine=engine)
         try:
             out, interrupted = await self._orchestrator.run(state)
             await self._finalize_state(mission, out, interrupted)

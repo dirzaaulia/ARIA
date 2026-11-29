@@ -1,6 +1,6 @@
 """Typed LangGraph state schema for A.R.I.A. mission workflows."""
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class MissionGraphState(TypedDict):
@@ -9,6 +9,8 @@ class MissionGraphState(TypedDict):
     worktree_path: str
     objective: str
     mode: str
+    engine: NotRequired[str]
+    engine_used: NotRequired[str]
     conversation_history: str
     plan_steps: list[str]
     context_text: str

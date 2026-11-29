@@ -43,6 +43,14 @@ class ApprovalStatus(StrEnum):
 
 
 @dataclass(frozen=True)
+class SafetyDecision:
+    allowed: bool
+    requires_approval: bool
+    reason: str
+    risk_level: str = "low"
+
+
+@dataclass(frozen=True)
 class AgentCapabilities:
     agent_id: str
     display_name: str

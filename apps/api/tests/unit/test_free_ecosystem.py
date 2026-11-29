@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 import pytest
 
+from aria.domain.agent_tools import LLMMessage, LLMToolResponse, ToolCall, ToolSpec
 from aria.domain.entities import AgentRole
 from aria.domain.model_registry import (
     ModelLifecycle,
@@ -162,10 +163,29 @@ async def test_qualification_promotes_model_and_updates_latency(monkeypatch: pyt
             return {"content": "def is_even(n: int) -> bool:\n    return n % 2 == 0", "latency_ms": 120.0}
         return {"content": '{"ok": true, "score": 1}', "latency_ms": 120.0}
 
+    async def fake_tools(
+        url: str,
+        key: str,
+        model_id: str,
+        messages: list[LLMMessage],
+        tools: list[ToolSpec],
+        pid: str,
+        timeout_s: float = 30.0,
+    ) -> LLMToolResponse:
+        return LLMToolResponse(
+            provider=pid,
+            model=model_id,
+            content="",
+            tool_calls=(ToolCall(id="tc-1", name="read_file", arguments={"path": "README.md"}),),
+            latency_ms=90.0,
+        )
+
     monkeypatch.setattr(qual_mod, "call_openai_compat_rest", fake_compat)
+    monkeypatch.setattr(qual_mod, "call_openai_compat_tools", fake_tools)
     res = await svc.qualify_model("opencode:big-pickle")
     assert res["status"] == "active"
     assert res["benchmark_score"] == 100.0
+    assert res["category_scores"]["tool_calling"] == 100.0
     updated = await repo.get_model("opencode:big-pickle")
     assert updated is not None and updated.status == ModelLifecycle.ACTIVE
 

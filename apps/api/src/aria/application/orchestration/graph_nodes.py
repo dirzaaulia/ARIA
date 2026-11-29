@@ -1,8 +1,14 @@
 """Pure orchestration helpers for building execution & review prompts."""
 
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
 from aria.application.orchestration.graph_state import MissionGraphState
-from aria.domain.entities import AgentRole, ApprovalRequest, ApprovalStatus
+from aria.domain.entities import AgentRole, AgentTaskResult, ApprovalRequest, ApprovalStatus
+from aria.domain.events import DomainEvent, EventKind
 from aria.domain.policies import SafetyDecision
+from aria.domain.ports import AgentGatewayPort, ApprovalCallback
 
 
 def route_after_approval(state: MissionGraphState) -> str:
@@ -74,3 +80,85 @@ def manifest_to_payload(m: object) -> dict[str, object]:
         "total_chars": getattr(m, "total_chars", 0),
         "budget_chars": getattr(m, "budget_chars", 0),
     }
+
+
+def build_verified_lesson(state: MissionGraphState, verdict_summary: str) -> str:
+    modified = ", ".join(state.get("files_modified", [])) or "none"
+    return (
+        f"Objective: {state['objective']}\n"
+        f"Files Modified: {modified}\n"
+        f"Engine: {state.get('engine_used') or state.get('engine', 'auto')}\n"
+        f"Verification: {verdict_summary}"
+    )
+
+
+async def _run_gateway(
+    gw: AgentGatewayPort,
+    state: MissionGraphState,
+    prompt: str,
+    role: AgentRole,
+    publish: Callable[[DomainEvent], Awaitable[None]],
+    wait_permission: ApprovalCallback | None,
+) -> AgentTaskResult:
+    caps = await gw.discover()
+    if not caps.available:
+        return AgentTaskResult(
+            agent_id=caps.agent_id, role=role, content="", success=False, error="Unavailable"
+        )
+    sid = await gw.start_session(Path(state["worktree_path"]), role)
+    try:
+        async def _perm(req: ApprovalRequest) -> bool:
+            return await wait_permission(req) if wait_permission else False
+
+        return await gw.run_task(sid, prompt, role, publish, _perm, state["mission_id"])
+    finally:
+        await gw.close_session(sid)
+
+
+async def execute_hybrid_gateways(
+    *,
+    acp: AgentGatewayPort,
+    native: AgentGatewayPort | None,
+    state: MissionGraphState,
+    prompt: str,
+    role: AgentRole,
+    publish: Callable[[DomainEvent], Awaitable[None]],
+    wait_permission: ApprovalCallback | None,
+) -> tuple[str, AgentTaskResult] | None:
+    engine = state.get("engine", "auto")
+    if engine == "native" and native is not None:
+        res = await _run_gateway(native, state, prompt, role, publish, wait_permission)
+        return ("native", res) if res.success else None
+    if engine in ("auto", "acp"):
+        acp_res = await _run_gateway(acp, state, prompt, role, publish, wait_permission)
+        if acp_res.success:
+            return ("acp", acp_res)
+        if engine == "auto" and native is not None:
+            await publish(
+                DomainEvent(
+                    mission_id=state["mission_id"],
+                    kind=EventKind.THOUGHT_DELTA,
+                    agent_role=role.value,
+                    payload={
+                        "text": (
+                            f"[Hybrid Failover] ACP unavailable ({acp_res.error}); "
+                            "switching to Native $0 Engine...\n"
+                        )
+                    },
+                )
+            )
+            nat_res = await _run_gateway(native, state, prompt, role, publish, wait_permission)
+            return ("native", nat_res) if nat_res.success else None
+    return None
+
+
+def compute_verify_outcome(state: MissionGraphState, verdict_passed: bool, summary: str) -> dict[str, Any]:
+    retries, max_r = state.get("retry_count", 0), state.get("max_retries", 2)
+    if not verdict_passed and retries < max_r:
+        return {
+            "quality_passed": False,
+            "quality_summary": summary,
+            "retry_count": retries + 1,
+            "verify_feedback": summary,
+        }
+    return {"quality_passed": verdict_passed, "quality_summary": summary, "verify_feedback": ""}

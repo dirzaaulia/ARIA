@@ -1,4 +1,4 @@
-"""Stateful LangGraph orchestration engine with self-healing verify loop & review node."""
+"""Stateful LangGraph orchestration engine: Context -> Plan -> Hybrid Execute -> Verify -> Review."""
 
 import logging
 import time
@@ -15,19 +15,23 @@ from aria.application.orchestration.graph_nodes import (
     build_execution_prompt,
     build_plan_approval,
     build_review_prompt,
+    build_verified_lesson,
+    compute_verify_outcome,
+    execute_hybrid_gateways,
     manifest_to_payload,
     route_after_approval,
     route_after_verify,
     select_execution_role,
 )
-from aria.application.orchestration.graph_state import MissionGraphState
+from aria.application.orchestration.graph_state import MissionGraphState as MissionGraphState
 from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.application.quality.quality_gate import QualityGateService
-from aria.domain.entities import AgentRole, ApprovalRequest, ExecutionMode
+from aria.domain.entities import AgentRole, ExecutionMode
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.policies import SafetyPolicyEngine
 from aria.domain.ports import (
     AgentGatewayPort,
+    ApprovalCallback,
     ApprovalPort,
     EventBusPort,
     LLMRouterPort,
@@ -53,11 +57,13 @@ class LangGraphOrchestrator:
         event_bus: EventBusPort,
         telemetry: TelemetryPort,
         memory: MemoryStorePort | None = None,
-        permission_waiter: Any = None,
+        permission_waiter: ApprovalCallback | None = None,
+        native_agent: AgentGatewayPort | None = None,
     ) -> None:
         self._context = context_engine
         self._strategy = strategy
         self._agent = agent_gateway
+        self._native = native_agent
         self._llm = llm_router
         self._quality = quality_gate
         self._approvals = approvals
@@ -69,16 +75,18 @@ class LangGraphOrchestrator:
 
     def _build_graph(self) -> StateGraph[MissionGraphState]:
         g: StateGraph[MissionGraphState] = StateGraph(MissionGraphState)
-        nodes = [
-            ("plan", self._plan_node), ("context", self._context_node),
-            ("approval_gate", self._approval_gate_node), ("execute", self._execute_node),
-            ("verify", self._verify_node), ("review", self._review_node),
-        ]
-        for name, fn in nodes:
+        for name, fn in [
+            ("context", self._context_node),
+            ("plan", self._plan_node),
+            ("approval_gate", self._approval_gate_node),
+            ("execute", self._execute_node),
+            ("verify", self._verify_node),
+            ("review", self._review_node),
+        ]:
             g.add_node(name, fn)
-        g.add_edge(START, "plan")
-        g.add_edge("plan", "context")
-        g.add_edge("context", "approval_gate")
+        g.add_edge(START, "context")
+        g.add_edge("context", "plan")
+        g.add_edge("plan", "approval_gate")
         g.add_conditional_edges("approval_gate", route_after_approval, {"execute": "execute", END: END})
         g.add_edge("execute", "verify")
         g.add_conditional_edges("verify", route_after_verify, {"execute": "execute", "review": "review"})
@@ -93,18 +101,6 @@ class LangGraphOrchestrator:
     async def _span(self, msn: str, name: str, attrs: dict[str, Any], t0: float) -> None:
         await self._telemetry.record_span(msn, name, attrs, (time.perf_counter() - t0) * 1000)
 
-    async def _plan_node(self, state: MissionGraphState) -> dict[str, Any]:
-        t0, mode = time.perf_counter(), ExecutionMode(state["mode"])
-        roles = self._strategy.select_roles(state["objective"], mode)
-        steps = await self._strategy.draft_plan(state["objective"], "", mode)
-        await self._emit(
-            state["mission_id"],
-            EventKind.PLAN_CREATED,
-            {"mode": mode.value, "steps": steps, "roles": [r.value for r in roles]},
-        )
-        await self._span(state["mission_id"], "graph.plan", {"mode": mode.value}, t0)
-        return {"plan_steps": steps}
-
     async def _context_node(self, state: MissionGraphState) -> dict[str, Any]:
         t0 = time.perf_counter()
         ctx_text, m = await self._context.build_context(
@@ -115,6 +111,17 @@ class LangGraphOrchestrator:
         await self._emit(state["mission_id"], EventKind.CONTEXT_BUILT, payload)
         await self._span(state["mission_id"], "graph.context", {"total_chars": payload["total_chars"]}, t0)
         return {"context_text": ctx_text}
+
+    async def _plan_node(self, state: MissionGraphState) -> dict[str, Any]:
+        t0, mode = time.perf_counter(), ExecutionMode(state["mode"])
+        roles = self._strategy.select_roles(state["objective"], mode)
+        steps = await self._strategy.draft_plan(state["objective"], state.get("context_text", ""), mode)
+        await self._emit(
+            state["mission_id"], EventKind.PLAN_CREATED,
+            {"mode": mode.value, "steps": steps, "roles": [r.value for r in roles]},
+        )
+        await self._span(state["mission_id"], "graph.plan", {"mode": mode.value}, t0)
+        return {"plan_steps": steps}
 
     async def _approval_gate_node(self, state: MissionGraphState) -> dict[str, Any]:
         safety = SafetyPolicyEngine.evaluate_command(state["objective"])
@@ -127,8 +134,7 @@ class LangGraphOrchestrator:
             req = build_plan_approval(state, apr_id, safety)
             await self._approvals.create_approval(req)
             await self._emit(
-                state["mission_id"],
-                EventKind.APPROVAL_REQUIRED,
+                state["mission_id"], EventKind.APPROVAL_REQUIRED,
                 {"approval_id": req.id, "title": req.title, "details": req.details},
             )
         decision = interrupt({"approval_id": apr_id, "title": "Approve execution plan"})
@@ -140,96 +146,82 @@ class LangGraphOrchestrator:
         await self._emit(
             state["mission_id"],
             EventKind.AGENT_STARTED,
-            {"worktree": state["worktree_path"], "retry": state.get("retry_count", 0)},
+            {
+                "worktree": state["worktree_path"],
+                "retry": state.get("retry_count", 0),
+                "engine": state.get("engine", "auto"),
+            },
             role=role.value,
         )
         prompt = build_execution_prompt(state)
-        caps = await self._agent.discover()
-        if caps.available:
-            sid = await self._agent.start_session(Path(state["worktree_path"]), role)
-            try:
-                async def _perm(req: ApprovalRequest) -> bool:
-                    return await self._wait_permission(req) if self._wait_permission else False
-
-                res = await self._agent.run_task(
-                    sid, prompt, role, self._bus.publish, _perm, state["mission_id"]
-                )
-            finally:
-                await self._agent.close_session(sid)
-            if res.success:
-                await self._span(state["mission_id"], "graph.execute.acp", {"role": role.value}, t0)
-                return {
-                    "agent_output": res.content,
-                    "files_modified": list(res.files_modified),
-                    "execution_applied": True,
-                }
-
+        executed = await execute_hybrid_gateways(
+            acp=self._agent, native=self._native, state=state, prompt=prompt,
+            role=role, publish=self._bus.publish, wait_permission=self._wait_permission,
+        )
+        if executed is not None:
+            engine_used, res = executed
+            await self._span(state["mission_id"], f"graph.execute.{engine_used}", {"role": role.value}, t0)
+            return {
+                "agent_output": res.content, "files_modified": list(res.files_modified),
+                "execution_applied": True, "engine_used": engine_used,
+            }
         sys_p = f"You are A.R.I.A. {role.value} on {state['worktree_path']}. Provide concrete code."
         llm_res = await self._llm.complete(system=sys_p, prompt=prompt, role=role)
-        attrs = {"provider": llm_res.get("provider"), "model": llm_res.get("model")}
-        await self._span(state["mission_id"], "graph.execute.llm", attrs, t0)
+        await self._span(
+            state["mission_id"], "graph.execute.llm",
+            {"provider": llm_res.get("provider"), "model": llm_res.get("model")}, t0,
+        )
         return {
-            "agent_output": str(llm_res.get("content", "")),
-            "files_modified": [],
-            "execution_applied": False,
+            "agent_output": str(llm_res.get("content", "")), "files_modified": [],
+            "execution_applied": False, "engine_used": "llm-text",
         }
 
     async def _verify_node(self, state: MissionGraphState) -> dict[str, Any]:
         t0 = time.perf_counter()
-        if state["mode"] in (ExecutionMode.MISSION.value, ExecutionMode.TEAM.value) and not state.get(
-            "execution_applied", False
-        ):
-            msg = "Coding mission requires ACP execution; text-only fallback rejected."
-            await self._emit(
-                state["mission_id"],
-                EventKind.QUALITY_CHECKED,
-                {"passed": False, "checks": ["execution_gate"], "summary": msg},
-            )
+        needs_exec = state["mode"] in (ExecutionMode.MISSION.value, ExecutionMode.TEAM.value)
+        if needs_exec and not state.get("execution_applied", False):
+            msg = "Coding mission requires ACP or Native tool execution; text-only fallback rejected."
+            chk = {"passed": False, "checks": ["execution_gate"], "summary": msg}
+            await self._emit(state["mission_id"], EventKind.QUALITY_CHECKED, chk)
             await self._span(state["mission_id"], "graph.verify", {"passed": False}, t0)
             return {"quality_passed": False, "quality_summary": msg, "verify_feedback": ""}
         verdict = await self._quality.evaluate(Path(state["worktree_path"]), state["objective"])
-        payload = {"passed": verdict.passed, "checks": list(verdict.checks_run), "summary": verdict.summary}
-        await self._emit(state["mission_id"], EventKind.QUALITY_CHECKED, payload)
+        chk_pay = {"passed": verdict.passed, "checks": list(verdict.checks_run), "summary": verdict.summary}
+        await self._emit(state["mission_id"], EventKind.QUALITY_CHECKED, chk_pay)
         await self._span(state["mission_id"], "graph.verify", {"passed": verdict.passed}, t0)
-        retries, max_r = state.get("retry_count", 0), state.get("max_retries", 2)
-        if not verdict.passed and retries < max_r:
-            await self._emit(
-                state["mission_id"],
-                EventKind.QUALITY_RETRY,
-                {"attempt": retries + 1, "max_retries": max_r, "summary": verdict.summary},
-            )
-            return {
-                "quality_passed": False,
-                "quality_summary": verdict.summary,
-                "retry_count": retries + 1,
-                "verify_feedback": verdict.summary,
+        out = compute_verify_outcome(state, verdict.passed, verdict.summary)
+        if "retry_count" in out:
+            retry_pay = {
+                "attempt": out["retry_count"],
+                "max_retries": state.get("max_retries", 2),
+                "summary": verdict.summary,
             }
+            await self._emit(state["mission_id"], EventKind.QUALITY_RETRY, retry_pay)
+            return out
         if verdict.passed and self._memory and state.get("agent_output"):
             await self._memory.save_finding(
                 state["workspace_id"],
                 title=f"Mission {state['mission_id']}: {state['objective'][:80]}",
-                content=verdict.summary,
+                content=build_verified_lesson(state, verdict.summary),
                 tags=(state["mode"], "verified"),
             )
-        return {"quality_passed": verdict.passed, "quality_summary": verdict.summary, "verify_feedback": ""}
+        return out
 
     async def _review_node(self, state: MissionGraphState) -> dict[str, Any]:
-        if state["mode"] != ExecutionMode.MISSION.value:
+        team_mod = state["mode"] == ExecutionMode.TEAM.value and bool(state.get("files_modified"))
+        if not (state["mode"] == ExecutionMode.MISSION.value or team_mod):
             return {"review_notes": ""}
         t0 = time.perf_counter()
         sys_p = "You are A.R.I.A. Code Reviewer. Summarize risks, edge cases, and readiness concisely."
         try:
-            res = await self._llm.complete(
-                system=sys_p, prompt=build_review_prompt(state), role=AgentRole.CODE_REVIEWER
-            )
+            rev_p = build_review_prompt(state)
+            res = await self._llm.complete(system=sys_p, prompt=rev_p, role=AgentRole.CODE_REVIEWER)
             notes = str(res.get("content", ""))
         except Exception as exc:
             notes = f"Reviewer skipped: {exc}"
+        rev_pay = {"notes": notes[:500]}
         await self._emit(
-            state["mission_id"],
-            EventKind.REVIEW_COMPLETED,
-            {"notes": notes[:500]},
-            role=AgentRole.CODE_REVIEWER.value,
+            state["mission_id"], EventKind.REVIEW_COMPLETED, rev_pay, role=AgentRole.CODE_REVIEWER.value
         )
         await self._span(state["mission_id"], "graph.review", {"has_notes": bool(notes)}, t0)
         return {"review_notes": notes}

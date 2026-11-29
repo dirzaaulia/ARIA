@@ -21,6 +21,7 @@ from aria.presentation.middleware import (
     security_and_rate_limit_middleware,
 )
 from aria.presentation.routers import (
+    acp_profiles,
     auth_routes,
     conversations,
     missions,
@@ -75,7 +76,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(auth_routes.router)
     auth_deps = [Depends(verify_api_token)]
-    for router in (missions.router, conversations.router, workspaces.router, ops.router, voice.router):
+    for router in (
+        missions.router,
+        conversations.router,
+        workspaces.router,
+        ops.router,
+        acp_profiles.router,
+        voice.router,
+    ):
         app.include_router(router, dependencies=auth_deps)
 
     @app.get("/health")

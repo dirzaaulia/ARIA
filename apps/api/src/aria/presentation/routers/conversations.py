@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from aria.domain.agent_tools import EnginePreference
 from aria.domain.entities import Conversation, ExecutionMode
 from aria.presentation.container import AppContainer
 from aria.presentation.schemas import (
@@ -110,16 +111,31 @@ async def send_conversation_turn(
         raise HTTPException(status_code=404, detail="Parent workspace not found")
     assert c.conversation_service is not None
     mission = await c.conversation_service.send_turn(
-        conv, Path(ws["path"]), body.prompt, ExecutionMode(body.mode)
+        conv,
+        Path(ws["path"]),
+        body.prompt,
+        ExecutionMode(body.mode),
+        engine=EnginePreference(body.engine),
     )
     return {
         "mission_id": mission.id,
         "conversation_id": conv.id,
         "conversation_title": conv.title,
         "mode": mission.mode.value,
+        "engine": body.engine,
         "worktree_path": mission.worktree_path,
         "worktree_branch": mission.worktree_branch,
     }
+
+
+@router.post("/conversations/{conversation_id}/compact")
+async def compact_conversation_history(conversation_id: str, request: Request) -> dict[str, Any]:
+    c = _c(request)
+    conv = await c.conversation_repo.get_conversation(conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    assert c.conversation_service is not None
+    return await c.conversation_service.compact_conversation(conv)
 
 
 @router.get("/conversations/{conversation_id}/diffs")

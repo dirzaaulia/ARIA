@@ -77,6 +77,7 @@ class _FakeMissionSvc:
         worktree_session: WorktreeSession | None = None,
         conversation_history: str = "",
         on_complete: Any = None,
+        engine: str = "auto",
     ) -> Mission:
         self.histories.append(conversation_history)
         m = Mission(

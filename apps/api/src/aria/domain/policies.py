@@ -1,19 +1,11 @@
 """Pure domain safety and execution classification policies."""
 
 import re
-from dataclasses import dataclass
 from pathlib import PurePath
 
+from aria.domain.android_policy import evaluate_android_command
 from aria.domain.entities import ExecutionMode
-
-
-@dataclass(frozen=True)
-class SafetyDecision:
-    allowed: bool
-    requires_approval: bool
-    reason: str
-    risk_level: str = "low"
-
+from aria.domain.entities import SafetyDecision as SafetyDecision
 
 _DENY_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"rm\s+-rf\s+(/|~|\\|\$HOME|C:\\|D:\\)", "Refusing destructive root delete"),
@@ -157,6 +149,9 @@ class SafetyPolicyEngine:
         for pattern, reason in _APPROVAL_PATTERNS:
             if re.search(pattern, normalized, re.IGNORECASE):
                 return SafetyDecision(allowed=True, requires_approval=True, reason=reason, risk_level="high")
+        segments = _split_segments(normalized)
+        if len(segments) == 1 and (android_dec := evaluate_android_command(segments[0])) is not None:
+            return android_dec
         return SafetyDecision(allowed=True, requires_approval=False, reason="Safe command", risk_level="low")
 
     @staticmethod
@@ -173,8 +168,12 @@ class SafetyPolicyEngine:
             if not cmd_decision.allowed or cmd_decision.requires_approval:
                 return cmd_decision
             segments = _split_segments(_unwrap_shell(command))
-            if segments and all(_is_segment_read_only(seg) for seg in segments):
-                return SafetyDecision(True, False, "Auto-approved read-only shell command", "low")
+            if segments and all(
+                _is_segment_read_only(seg)
+                or ((ad := evaluate_android_command(seg)) is not None and not ad.requires_approval)
+                for seg in segments
+            ):
+                return SafetyDecision(True, False, "Auto-approved read-only / dev-loop command", "low")
             return SafetyDecision(True, True, "Shell command requires human confirmation", "medium")
 
         if kind_l in {"read", "search", "think", "fetch"}:
