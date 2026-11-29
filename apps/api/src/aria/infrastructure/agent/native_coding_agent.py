@@ -9,32 +9,9 @@ from aria.domain.agent_tools import LLMMessage, ToolResult
 from aria.domain.entities import AgentCapabilities, AgentRole, AgentTaskResult
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ApprovalCallback, MCPPort, ToolLLMRouterPort
+from aria.infrastructure.agent.prompts import ROLE_PROMPTS, flush_delta_buffer
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.tools.tool_registry import ToolBelt
-
-_ROLE_PROMPTS: dict[AgentRole, str] = {
-    AgentRole.IMPLEMENTER: (
-        "You are A.R.I.A. Native Implementer operating inside an isolated Git worktree. "
-        "Inspect code with read_file/grep_search/glob_files before editing. "
-        "Apply surgical edits with edit_file, test with run_command, and call delegate_subagent when helpful."
-    ),
-    AgentRole.ANDROID_SPECIALIST: (
-        "You are A.R.I.A. Android/KMP Specialist. Use android_describe, android_docs, android_studio, "
-        "android_run, android_ui_inspect, and adb_logcat alongside surgical file tools. Verify builds."
-    ),
-    AgentRole.RESEARCHER: (
-        "You are A.R.I.A. Codebase Explorer (read-only). Return exact file paths, symbols & facts."
-    ),
-    AgentRole.CODE_REVIEWER: (
-        "You are A.R.I.A. Code Reviewer (read-only). Identify bugs, regressions & missing tests."
-    ),
-    AgentRole.SECURITY_REVIEWER: (
-        "You are A.R.I.A. Security Reviewer (read-only). Audit secrets, injections & auth."
-    ),
-    AgentRole.TEST_ENGINEER: (
-        "You are A.R.I.A. Test Engineer. Write focused unit/integration tests and verify pass."
-    ),
-}
 
 
 class NativeCodingAgent:
@@ -114,7 +91,7 @@ class NativeCodingAgent:
             mcp_registry=self._mcp,
             subagent_runner=_run_subagent if allow_subagents else None,
         )
-        sys_msg = _ROLE_PROMPTS.get(role, _ROLE_PROMPTS[AgentRole.IMPLEMENTER])
+        sys_msg = ROLE_PROMPTS.get(role, ROLE_PROMPTS[AgentRole.IMPLEMENTER])
         messages: list[LLMMessage] = [
             LLMMessage(role="system", content=sys_msg),
             LLMMessage(role="user", content=prompt),
@@ -122,6 +99,7 @@ class NativeCodingAgent:
         total_in = 0
         total_out = 0
         last_text = ""
+        buf: list[str] = []
 
         for step in range(max_steps):
             if cancel_ev.is_set():
@@ -129,19 +107,34 @@ class NativeCodingAgent:
                     agent_id="aria-native-zero-cost", role=role, content=last_text,
                     files_modified=tuple(shared_modified), success=False, error="Cancelled by user",
                 )
-            resp = await self._llm.complete_with_tools(messages, belt.specs(), role)
+            streamed_step = False
+
+            async def _on_delta(piece: str) -> None:
+                nonlocal streamed_step
+                if not piece or not allow_subagents:
+                    return
+                streamed_step = True
+                buf.append(piece)
+                if len("".join(buf)) >= 24 or "\n" in piece:
+                    await flush_delta_buffer(buf, mission_id, role, on_event)
+
+            resp = await self._llm.complete_with_tools(
+                messages, belt.specs(), role, on_delta=_on_delta if allow_subagents else None
+            )
+            await flush_delta_buffer(buf, mission_id, role, on_event)
             total_in += resp.tokens_in
             total_out += resp.tokens_out
             if resp.content:
                 last_text = resp.content
-                await on_event(
-                    DomainEvent(
-                        mission_id=mission_id,
-                        kind=EventKind.THOUGHT_DELTA if resp.tool_calls else EventKind.MESSAGE_DELTA,
-                        agent_role=role.value,
-                        payload={"text": resp.content, "step": step + 1, "model": resp.model},
+                if not streamed_step:
+                    await on_event(
+                        DomainEvent(
+                            mission_id=mission_id,
+                            kind=EventKind.THOUGHT_DELTA if resp.tool_calls else EventKind.MESSAGE_DELTA,
+                            agent_role=role.value,
+                            payload={"text": resp.content, "step": step + 1, "model": resp.model},
+                        )
                     )
-                )
             if not resp.tool_calls:
                 for p in belt.files_modified:
                     if p not in shared_modified:

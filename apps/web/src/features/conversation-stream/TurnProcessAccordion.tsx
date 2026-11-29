@@ -7,6 +7,7 @@ import { useControlStore } from "@/entities/control-plane/store";
 import { ariaApi } from "@/shared/api/client";
 import type { MissionEvent } from "@/shared/api/types";
 import { cn } from "@/shared/lib/utils";
+import { ArtifactGallery, type ArtifactItem } from "./ArtifactGallery";
 
 interface ToolStep {
   callId: string;
@@ -19,9 +20,11 @@ const EMPTY_LIST: MissionEvent[] = [];
 
 export function TurnProcessAccordion({
   missionId,
+  conversationId,
   isRunning,
 }: {
   missionId: string | null;
+  conversationId?: string | null;
   isRunning: boolean;
 }) {
   const liveEvents = useControlStore(
@@ -43,10 +46,11 @@ export function TurnProcessAccordion({
 
   const events = liveEvents.length >= persistedEvents.length ? liveEvents : persistedEvents;
 
-  const { thoughtText, tools, planSteps } = useMemo(() => {
+  const { thoughtText, tools, planSteps, artifacts } = useMemo(() => {
     const thoughts: string[] = [];
     const toolMap = new Map<string, ToolStep>();
     const plans: string[] = [];
+    const arts: ArtifactItem[] = [];
 
     for (const ev of events) {
       if (ev.kind === "thought_delta") {
@@ -55,6 +59,15 @@ export function TurnProcessAccordion({
       } else if (ev.kind === "plan_created" && Array.isArray(ev.payload?.steps)) {
         for (const s of ev.payload.steps) {
           if (typeof s === "string") plans.push(s);
+        }
+      } else if (ev.kind === "artifact_ready" && typeof ev.payload?.filename === "string") {
+        const fname = ev.payload.filename;
+        if (!arts.some((a) => a.filename === fname)) {
+          arts.push({
+            filename: fname,
+            kind: String(ev.payload.kind ?? "android_screenshot"),
+            tool: typeof ev.payload.tool === "string" ? ev.payload.tool : undefined,
+          });
         }
       } else if (ev.kind === "tool_invoked") {
         const callId = String(ev.payload?.call_id ?? `${toolMap.size}`);
@@ -84,10 +97,13 @@ export function TurnProcessAccordion({
     const resolvedTools = Array.from(toolMap.values()).map((t) =>
       !isRunning && t.status === "running" ? { ...t, status: "completed" as const } : t
     );
-    return { thoughtText: thoughts.join(""), tools: resolvedTools, planSteps: plans };
+    return { thoughtText: thoughts.join(""), tools: resolvedTools, planSteps: plans, artifacts: arts };
   }, [events, isRunning]);
 
-  if (!missionId || (!isRunning && !thoughtText && tools.length === 0 && planSteps.length === 0)) {
+  if (
+    !missionId ||
+    (!isRunning && !thoughtText && tools.length === 0 && planSteps.length === 0 && artifacts.length === 0)
+  ) {
     return null;
   }
 
@@ -172,6 +188,9 @@ export function TurnProcessAccordion({
           )}
         </div>
       )}
+      <div className={artifacts.length > 0 && conversationId ? "px-3 pb-2" : "hidden"}>
+        <ArtifactGallery conversationId={conversationId} artifacts={artifacts} />
+      </div>
     </div>
   );
 }

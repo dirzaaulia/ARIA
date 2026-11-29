@@ -55,6 +55,7 @@ class ToolLLMRouterPort(Protocol):
         messages: list[LLMMessage],
         tools: list[ToolSpec],
         role: AgentRole,
+        on_delta: Callable[[str], Awaitable[None]] | None = None,
     ) -> LLMToolResponse: ...
     def provider_status(self) -> list[dict[str, Any]]: ...
 

@@ -10,7 +10,7 @@ import httpx
 from aria.domain.agent_tools import LLMMessage, LLMToolResponse, ToolCall, ToolSpec
 
 
-def _parse_tool_args(raw: Any) -> dict[str, Any]:
+def parse_tool_args(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return dict(raw)
     if isinstance(raw, str) and raw.strip():
@@ -90,7 +90,7 @@ async def call_openai_compat_rest(
     }
 
 
-def _to_openai_msg(m: LLMMessage) -> dict[str, Any]:
+def to_openai_msg(m: LLMMessage) -> dict[str, Any]:
     if m.role == "tool":
         return {"role": "tool", "tool_call_id": m.tool_call_id or "call_0", "content": m.content}
     if m.tool_calls:
@@ -124,7 +124,7 @@ async def call_openai_compat_tools(
     payload: dict[str, Any] = {
         "model": model,
         "temperature": 0.2,
-        "messages": [_to_openai_msg(m) for m in messages],
+        "messages": [to_openai_msg(m) for m in messages],
     }
     if tools:
         payload["tools"] = [
@@ -147,7 +147,7 @@ async def call_openai_compat_tools(
         ToolCall(
             id=str(tc.get("id") or f"tc-{uuid.uuid4().hex[:8]}"),
             name=str(tc.get("function", {}).get("name", "")),
-            arguments=_parse_tool_args(tc.get("function", {}).get("arguments")),
+            arguments=parse_tool_args(tc.get("function", {}).get("arguments")),
         )
         for tc in (msg.get("tool_calls") or [])
         if tc.get("function", {}).get("name")

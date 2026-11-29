@@ -12,6 +12,7 @@ from aria.domain.acp_profiles import ACPProfile, classify_acp_error, select_next
 from aria.domain.entities import AgentCapabilities, AgentRole, AgentTaskResult
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ACPProfileRepoPort, ApprovalCallback, MCPPort
+from aria.infrastructure.acp.acp_pool import WarmACPSessionPool
 from aria.infrastructure.acp.acp_runner import resolve_agy_binary, run_acp_stdio_attempt
 from aria.infrastructure.config.settings import Settings
 
@@ -30,11 +31,17 @@ class AntigravityACPAdapter:
         self._settings = settings
         self._mcp = mcp_registry
         self._profiles = profile_repo
+        self._pool = WarmACPSessionPool(
+            idle_ttl_s=settings.acp_pool_idle_ttl_s, max_warm=settings.acp_pool_max_warm
+        )
         self._sessions: dict[str, Path] = {}
         self._cancel_flags: dict[str, asyncio.Event] = {}
 
     async def discover(self) -> AgentCapabilities:
         exe = resolve_agy_binary(self._settings.agy_binary)
+        warm = self._pool.warm_count()
+        base_note = f"Binary: {exe}" if exe else "Install agy CLI to enable"
+        note = f"{base_note} · warm sessions: {warm}" if warm > 0 else base_note
         return AgentCapabilities(
             agent_id="antigravity-acp",
             display_name="Antigravity CLI (agy acp)",
@@ -47,7 +54,7 @@ class AntigravityACPAdapter:
                 AgentRole.TEST_ENGINEER,
             ),
             available=exe is not None,
-            notes=f"Binary: {exe}" if exe else "Install agy CLI to enable",
+            notes=note,
         )
 
     async def start_session(self, cwd: Path, role: AgentRole) -> str:
@@ -113,6 +120,7 @@ class AntigravityACPAdapter:
                 mission_id=mission_id,
                 cancel_ev=cancel_ev,
                 timeout_s=self._settings.acp_task_timeout_s,
+                pool=self._pool,
             )
 
         tried_ids: set[str] = set()
@@ -144,6 +152,7 @@ class AntigravityACPAdapter:
                 mission_id=mission_id,
                 cancel_ev=cancel_ev,
                 timeout_s=self._settings.acp_task_timeout_s,
+                pool=self._pool,
             )
             if res.success:
                 await self._profiles.record_usage(profile.id)
@@ -179,3 +188,6 @@ class AntigravityACPAdapter:
     async def close_session(self, session_id: str) -> None:
         self._sessions.pop(session_id, None)
         self._cancel_flags.pop(session_id, None)
+
+    async def shutdown(self) -> None:
+        await self._pool.close_all()

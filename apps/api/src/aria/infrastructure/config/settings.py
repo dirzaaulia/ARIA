@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     mcp_config_path: str = "mcp_servers.json"
     max_verify_retries: int = 2
     acp_task_timeout_s: float = 600.0
+    acp_pool_idle_ttl_s: float = 600.0
+    acp_pool_max_warm: int = 4
     agy_profiles: str = ""
     acp_rate_limit_cooldown_s: int = 900
     acp_quota_cooldown_s: int = 3600

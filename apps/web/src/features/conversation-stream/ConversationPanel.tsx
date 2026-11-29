@@ -185,7 +185,11 @@ export function ConversationPanel() {
                 </div>
               </div>
 
-              <TurnProcessAccordion missionId={runningMission.id} isRunning />
+              <TurnProcessAccordion
+                missionId={runningMission.id}
+                conversationId={activeConversationId}
+                isRunning
+              />
 
               {liveText ? (
                 <CollapsibleResponseBody content={liveText} isStreaming />

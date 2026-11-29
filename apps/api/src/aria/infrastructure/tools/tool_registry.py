@@ -145,5 +145,16 @@ class ToolBelt:
                 payload={"call_id": cid, "status": "failed" if is_err else "completed"},
             )
         )
+        for line in out.splitlines():
+            if line.startswith("ARTIFACT_FILE:") and (fname := line.split(":", 1)[1].strip()):
+                kind = "compose_preview" if "studio" in call.name else "android_screenshot"
+                await self._on_event(
+                    DomainEvent(
+                        mission_id=self._mission_id,
+                        kind=EventKind.ARTIFACT_READY,
+                        agent_role=self._role.value,
+                        payload={"filename": fname, "tool": call.name, "kind": kind},
+                    )
+                )
         clipped = out if len(out) <= 8000 else out[:8000] + "\n...[truncated]"
         return ToolResult(call_id=cid, name=call.name, output=clipped, is_error=is_err)

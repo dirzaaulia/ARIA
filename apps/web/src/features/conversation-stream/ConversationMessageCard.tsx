@@ -52,7 +52,9 @@ export function ConversationMessageCard({
         </div>
       </div>
 
-      {isAssistant && <TurnProcessAccordion missionId={m.mission_id} isRunning={false} />}
+      {isAssistant && (
+        <TurnProcessAccordion missionId={m.mission_id} conversationId={m.conversation_id} isRunning={false} />
+      )}
 
       {isAssistant ? (
         <CollapsibleResponseBody content={m.content} />

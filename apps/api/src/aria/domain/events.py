@@ -20,6 +20,7 @@ class EventKind(StrEnum):
     QUALITY_CHECKED = "quality_checked"
     QUALITY_RETRY = "quality_retry"
     REVIEW_COMPLETED = "review_completed"
+    ARTIFACT_READY = "artifact_ready"
     WORKTREE_READY = "worktree_ready"
     MISSION_COMPLETED = "mission_completed"
     MISSION_FAILED = "mission_failed"

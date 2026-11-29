@@ -1,10 +1,12 @@
 """Workspace-scoped Multi-Conversation API Router."""
 
 import asyncio
+import re
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 
 from aria.domain.agent_tools import EnginePreference
 from aria.domain.entities import Conversation, ExecutionMode
@@ -198,3 +200,25 @@ async def discard_conversation_worktree(conversation_id: str, request: Request) 
     conv.worktree_branch = None
     await c.conversation_repo.update_conversation(conv)
     return {"discarded": True, "conversation_id": conversation_id}
+
+
+_ARTIFACT_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]+\.(?:png|jpg|jpeg|webp)$")
+
+
+@router.get("/conversations/{conversation_id}/artifacts/{filename}")
+async def get_conversation_artifact(
+    conversation_id: str, filename: str, request: Request
+) -> FileResponse:
+    if not _ARTIFACT_NAME_RE.match(filename):
+        raise HTTPException(status_code=400, detail="Invalid artifact filename")
+    c = _c(request)
+    conv = await c.conversation_repo.get_conversation(conversation_id)
+    if conv is None or not conv.worktree_path:
+        raise HTTPException(status_code=404, detail="Conversation worktree not found")
+    art_dir = (Path(conv.worktree_path) / ".aria-artifacts").resolve()
+    target = (art_dir / filename).resolve()
+    if not target.is_relative_to(art_dir):
+        raise HTTPException(status_code=403, detail="Artifact path traversal forbidden")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    return FileResponse(target)

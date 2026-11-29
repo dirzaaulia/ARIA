@@ -233,4 +233,10 @@ async def execute_android_tool(
         )
         if not ok:
             raise PermissionError(f"User rejected Android command: {dec.reason}")
-    return await _run_bin(cmd, cwd, timeout_s=120.0)
+    out = await _run_bin(cmd, cwd, timeout_s=120.0)
+    for flag in cmd:
+        if flag.startswith(("--output-image-file=", "--output=")):
+            art = Path(flag.split("=", 1)[1])
+            if art.is_file():
+                out = f"{out}\nARTIFACT_FILE:{art.name}"
+    return out

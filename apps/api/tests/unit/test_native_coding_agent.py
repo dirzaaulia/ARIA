@@ -105,10 +105,13 @@ class _ScriptedToolRouter:
         return []
 
     async def complete_with_tools(
-        self, messages: list[LLMMessage], tools: list[ToolSpec], role: AgentRole
+        self, messages: list[LLMMessage], tools: list[ToolSpec], role: AgentRole, on_delta: Any = None
     ) -> LLMToolResponse:
         self.calls.append(list(messages))
-        return self._script.pop(0)
+        resp = self._script.pop(0)
+        if on_delta is not None and resp.content:
+            await on_delta(resp.content)
+        return resp
 
 
 @pytest.mark.asyncio

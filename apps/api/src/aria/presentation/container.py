@@ -155,6 +155,7 @@ class AppContainer:
 
     async def shutdown(self) -> None:
         await self.model_maintenance.stop()
+        await self.acp_gateway.shutdown()
         if self.mission_service is not None:
             await self.mission_service.shutdown()
         await self.db.shutdown()
