@@ -1,10 +1,11 @@
 "use client";
 
-import { Copy, Laptop, Loader2, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { Copy, Download, Laptop, Loader2, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ariaApi, getApiToken, isLocalDirectMode, setApiBaseUrl, setApiToken } from "@/shared/api/client";
 import type { SystemDiagnosis } from "@/shared/api/types";
 import { DiagChecklist } from "./DiagChecklist";
+import { setPreferRemoteHost } from "./useAutoLocalDiagnosis";
 
 const LOCAL_URL = "http://127.0.0.1:8765";
 
@@ -90,8 +91,11 @@ export function LocalDiagnosticWizard({
     osName === "Windows"
       ? "irm https://aria.dirzaaulia.com/install.ps1 | iex"
       : "curl -fsSL https://aria.dirzaaulia.com/install.sh | bash";
+  const downloadHref =
+    osName === "Windows" ? "/ARIA-Setup-Windows.cmd" : osName === "macOS" ? "/ARIA-Setup-macOS.command" : "";
 
   const connectAndDiagnose = async () => {
+    setPreferRemoteHost(false);
     setApiBaseUrl(LOCAL_URL);
     if (tokenInput.trim()) setApiToken(tokenInput.trim());
     onConnected();
@@ -138,8 +142,8 @@ export function LocalDiagnosticWizard({
               <span>Waiting for local runner on 127.0.0.1:8765 (auto-checking every 2.5s)...</span>
             </div>
             <p className="text-zinc-300 leading-relaxed">
-              Run this <strong>1-line setup</strong> once on your {osName} machine — it installs <code>aria</code>,
-              registers auto-start, starts Embedded SQLite + Work Privacy Mode, and pairs this tab automatically:
+              Run this <strong>1-time setup</strong> on your {osName} machine — it installs <code>aria</code>,
+              enables auto-start, starts Embedded SQLite + Work Privacy Mode, and connects this tab automatically:
             </p>
             <div className="flex items-center gap-2 bg-black border border-emerald-800/60 rounded-lg px-3 py-2.5 font-mono text-[11px] text-emerald-300">
               <span className="truncate flex-1">{installCmd}</span>
@@ -151,6 +155,35 @@ export function LocalDiagnosticWizard({
                 <Copy className="w-3 h-3" /> {copiedCmd === installCmd ? "Copied" : "Copy"}
               </button>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {downloadHref ? (
+                <a
+                  href={downloadHref}
+                  download
+                  className="px-3 py-1.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono text-[11px] inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-sky-400" />
+                  Download 1-Click Installer ({osName})
+                </a>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPreferRemoteHost(true);
+                  onClose();
+                }}
+                className="px-2.5 py-1.5 rounded text-[11px] font-mono text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 cursor-pointer"
+              >
+                Stay on Remote Server
+              </button>
+            </div>
+            {osName === "macOS" && (
+              <div className="text-[10px] font-mono text-zinc-500">
+                macOS tip: If downloaded, right-click the .command file -&gt; Open on first run (or use Copy above).
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3">

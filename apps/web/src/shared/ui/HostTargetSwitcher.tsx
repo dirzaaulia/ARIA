@@ -4,6 +4,7 @@ import { Activity, ChevronDown, Globe, Laptop, ShieldCheck } from "lucide-react"
 import { useEffect, useRef, useState } from "react";
 import { getApiBaseUrl, isLocalDirectMode, setApiBaseUrl } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
+import { setPreferRemoteHost } from "./useAutoLocalDiagnosis";
 
 const LOCAL_URL = "http://127.0.0.1:8765";
 
@@ -62,6 +63,7 @@ export function HostTargetSwitcher({
     try {
       const res = await fetch(`${LOCAL_URL}/health`, { signal: ctrl.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setPreferRemoteHost(false);
       setApiBaseUrl(LOCAL_URL);
       setLocalActive(true);
       setActiveBase(LOCAL_URL);
@@ -77,6 +79,7 @@ export function HostTargetSwitcher({
   };
 
   const switchRemote = () => {
+    setPreferRemoteHost(true);
     setApiBaseUrl("");
     setLocalActive(false);
     setActiveBase("");

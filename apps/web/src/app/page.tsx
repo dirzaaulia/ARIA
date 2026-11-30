@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Bot, FileDiff, KeyRound, ShieldAlert, ShieldCheck, Stethoscope, Terminal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { type ControlTab, useControlStore } from "@/entities/control-plane/store";
 import { AcpAccountSwitcher } from "@/features/agent-fleet/AcpAccountSwitcher";
 import { FleetPanel } from "@/features/agent-fleet/FleetPanel";
@@ -23,6 +23,7 @@ import { cn } from "@/shared/lib/utils";
 import { HostTargetSwitcher } from "@/shared/ui/HostTargetSwitcher";
 import { LocalDiagnosticWizard } from "@/shared/ui/LocalDiagnosticWizard";
 import { TokenPromptModal } from "@/shared/ui/TokenPromptModal";
+import { useAutoLocalDiagnosis } from "@/shared/ui/useAutoLocalDiagnosis";
 
 const TABS: Array<{ id: ControlTab; label: string; icon: typeof Terminal }> = [
   { id: "stream", label: "Conversation", icon: Terminal },
@@ -46,6 +47,15 @@ export default function ControlCenterPage() {
     authModalOpen,
     setAuthModalOpen,
   } = useControlStore();
+
+  const handleHostChanged = useCallback(() => {
+    setWorkspace("");
+    setHostEpoch((n) => n + 1);
+    qc.clear();
+  }, [qc, setWorkspace]);
+
+  const openWizard = useCallback(() => setDiagOpen(true), []);
+  useAutoLocalDiagnosis({ onOpenWizard: openWizard, onConnected: handleHostChanged });
 
   const { data: approvals = [] } = useQuery({
     queryKey: ["approvals", hostEpoch],
@@ -137,12 +147,8 @@ export default function ControlCenterPage() {
           <span className="text-xs font-bold tracking-widest uppercase">A.R.I.A.</span>
           <HostTargetSwitcher
             hostEpoch={hostEpoch}
-            onHostChanged={() => {
-              setWorkspace("");
-              setHostEpoch((n) => n + 1);
-              qc.clear();
-            }}
-            onOpenWizard={() => setDiagOpen(true)}
+            onHostChanged={handleHostChanged}
+            onOpenWizard={openWizard}
           />
           <button
             type="button"
@@ -210,11 +216,7 @@ export default function ControlCenterPage() {
       <LocalDiagnosticWizard
         open={diagOpen}
         onClose={() => setDiagOpen(false)}
-        onConnected={() => {
-          setWorkspace("");
-          setHostEpoch((n) => n + 1);
-          qc.clear();
-        }}
+        onConnected={handleHostChanged}
       />
 
       <main className="flex-1 flex overflow-hidden">

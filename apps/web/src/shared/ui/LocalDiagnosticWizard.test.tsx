@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ariaApi } from "@/shared/api/client";
 import { LocalDiagnosticWizard } from "./LocalDiagnosticWizard";
+import { PREFER_REMOTE_KEY } from "./useAutoLocalDiagnosis";
 
 describe("LocalDiagnosticWizard", () => {
   afterEach(() => {
@@ -10,12 +11,19 @@ describe("LocalDiagnosticWizard", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows 1-line OS auto-installer command when local runner is offline", async () => {
+  it("shows 1-line command, download link, and Stay on Remote option when offline", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Connection refused")));
+    const onClose = vi.fn();
 
-    render(<LocalDiagnosticWizard open={true} onClose={vi.fn()} onConnected={vi.fn()} />);
+    render(<LocalDiagnosticWizard open={true} onClose={onClose} onConnected={vi.fn()} />);
     expect(await screen.findByText(/Waiting for local runner on 127\.0\.0\.1:8765/i)).toBeTruthy();
     expect(screen.getByText(/aria\.dirzaaulia\.com\/install\./i)).toBeTruthy();
+    const dlLink = screen.getByRole("link", { name: /Download 1-Click Installer/i });
+    expect(dlLink.getAttribute("href")).toMatch(/\/ARIA-Setup-/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Stay on Remote Server/i }));
+    expect(window.localStorage.getItem(PREFER_REMOTE_KEY)).toBe("1");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("detects running local runner and renders full /api/system/diagnose checklist", async () => {
