@@ -89,8 +89,9 @@ class ZeroCostLLMRouter:
 
     async def complete(self, system: str, prompt: str, role: AgentRole) -> dict[str, Any]:
         has_private = TrustIsolationPolicy.contains_private_context(system, prompt)
+        privacy = self._settings.build_work_privacy_config()
         raw = await self._registry.list_models() if self._registry is not None else []
-        ranked = rank_registry_models(raw, role, has_private, datetime.now(UTC))
+        ranked = rank_registry_models(raw, role, has_private, datetime.now(UTC), privacy=privacy)
         candidates = build_text_candidates(
             models=ranked,
             settings=self._settings,
@@ -99,6 +100,7 @@ class ZeroCostLLMRouter:
             prompt=prompt,
             call_gemini=self._call_gemini,
             call_compat=self._call_openai_compat,
+            privacy=privacy,
         )
         res, ms = await self._run_ranked(
             candidates, role, lambda r: bool(str(r.get("content", "")).strip())
@@ -115,8 +117,11 @@ class ZeroCostLLMRouter:
     ) -> LLMToolResponse:
         joined = "\n".join(m.content for m in messages if m.content)
         has_private = TrustIsolationPolicy.contains_private_context("", joined)
+        privacy = self._settings.build_work_privacy_config()
         raw = await self._registry.list_models() if self._registry is not None else []
-        ranked = rank_registry_models(raw, role, has_private, datetime.now(UTC), require_tools=True)
+        ranked = rank_registry_models(
+            raw, role, has_private, datetime.now(UTC), require_tools=True, privacy=privacy
+        )
         candidates = build_tool_candidates(
             models=ranked,
             settings=self._settings,
@@ -126,6 +131,7 @@ class ZeroCostLLMRouter:
             on_delta=on_delta,
             call_gemini=self._call_gemini_tools,
             call_compat=self._call_openai_compat_tools,
+            privacy=privacy,
         )
         res, _ms = await self._run_ranked(
             candidates, role, lambda r: bool(r.tool_calls or str(r.content).strip())

@@ -62,11 +62,19 @@ async def get_agent_fleet(request: Request) -> dict[str, Any]:
         else {"available": False}
     )
     mcp_servers = await c.mcp_registry.list_servers()
+    privacy = c.settings.build_work_privacy_config()
     return {
         "acp_agents": agents,
         "llm_providers": c.llm_router.provider_status(),
         "mcp_servers": mcp_servers,
         "toolchains": {"android_cli": android_info, "android_studio": studio_info},
+        "privacy": {
+            "work_privacy_mode": privacy.enabled,
+            "allowed_providers": sorted(privacy.allowed_providers),
+            "allowed_models": sorted(privacy.allowed_models),
+            "protected_branches": sorted(privacy.protected_branches),
+            "local_db_enforced": privacy.enabled,
+        },
     }
 
 

@@ -1,14 +1,21 @@
-"""PostgreSQL repository & seed helper for Antigravity multi-profile pool."""
+"""PostgreSQL repository & seed helper for Antigravity Policy-Safe Single-Active Profile Pool."""
 
-import json
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from aria.domain.acp_profiles import ACPProfile, ACPProfileStatus, ACPProfileTier
+from aria.domain.acp_profiles import (
+    ACPProfile,
+    ACPProfileStatus,
+    ACPProfileTier,
+    parse_profile_specs,
+    pick_primary_active_profile,
+)
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.persistence.models import ACPProfileModel
+
+parse_profile_specs = parse_profile_specs
 
 
 def _to_entity(row: ACPProfileModel) -> ACPProfile:
@@ -28,46 +35,8 @@ def _to_entity(row: ACPProfileModel) -> ACPProfile:
     )
 
 
-def parse_profile_specs(raw: str) -> list[ACPProfile]:
-    raw_s = raw.strip()
-    if not raw_s:
-        return []
-    out: list[ACPProfile] = []
-    if raw_s.startswith("["):
-        for item in json.loads(raw_s):
-            if not isinstance(item, dict) or not item.get("id"):
-                continue
-            tier = ACPProfileTier(str(item.get("tier", "pro")).lower())
-            out.append(
-                ACPProfile(
-                    id=str(item["id"]).strip(),
-                    label=str(item.get("label") or item["id"]),
-                    tier=tier,
-                    app_data_dir=str(item.get("app_data_dir") or item["id"]),
-                    priority=int(item.get("priority", 80 if tier == ACPProfileTier.PRO else 50)),
-                )
-            )
-        return out
-    for part in raw_s.split(","):
-        segs = [s.strip() for s in part.strip().split(":")]
-        if len(segs) < 3:
-            continue
-        pid, raw_tier, app_dir = segs[0], segs[1].lower(), segs[2]
-        tier = ACPProfileTier(raw_tier)
-        out.append(
-            ACPProfile(
-                id=pid,
-                label=segs[3] if len(segs) > 3 else pid,
-                tier=tier,
-                app_data_dir=app_dir,
-                priority=80 if tier == ACPProfileTier.PRO else 50,
-            )
-        )
-    return out
-
-
 class PostgresACPProfileRepo:
-    """Stores Antigravity CLI profiles, tier metadata & cooldown state in Postgres."""
+    """Stores Antigravity CLI profiles, single-active flag & cooldown state in Postgres."""
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._sf = session_factory
@@ -123,6 +92,43 @@ class PostgresACPProfileRepo:
             await s.commit()
             return True
 
+    async def activate_profile(self, profile_id: str) -> ACPProfile | None:
+        now = datetime.now(UTC)
+        stmt = select(ACPProfileModel).order_by(ACPProfileModel.tier, ACPProfileModel.id)
+        async with self._sf() as s:
+            rows = list((await s.execute(stmt)).scalars().all())
+            target = next((r for r in rows if r.id == profile_id), None)
+            if target is None:
+                return None
+            for row in rows:
+                row.enabled = row.id == profile_id
+                row.updated_at = now
+            expired_cooldown = target.status == ACPProfileStatus.COOLDOWN.value and (
+                target.cooldown_until is None or target.cooldown_until <= now
+            )
+            if target.status == ACPProfileStatus.DISABLED.value or expired_cooldown:
+                target.status = ACPProfileStatus.ACTIVE.value
+                target.cooldown_until = None
+                target.last_error = None
+            await s.commit()
+            return _to_entity(target)
+
+    async def enforce_single_active(self) -> str | None:
+        now = datetime.now(UTC)
+        stmt = select(ACPProfileModel).order_by(ACPProfileModel.tier, ACPProfileModel.id)
+        async with self._sf() as s:
+            rows = list((await s.execute(stmt)).scalars().all())
+            enabled_rows = [r for r in rows if r.enabled]
+            if len(enabled_rows) <= 1:
+                return enabled_rows[0].id if enabled_rows else None
+            winner = pick_primary_active_profile([_to_entity(r) for r in enabled_rows])
+            winner_id = winner.id if winner is not None else enabled_rows[0].id
+            for row in enabled_rows:
+                row.enabled = row.id == winner_id
+                row.updated_at = now
+            await s.commit()
+            return winner_id
+
     async def record_usage(self, profile_id: str) -> None:
         now = datetime.now(UTC)
         async with self._sf() as s:
@@ -165,6 +171,7 @@ class PostgresACPProfileRepo:
             if row is None:
                 return None
             row.status = ACPProfileStatus.ACTIVE.value
+            row.requests_count = 0
             row.consecutive_failures = 0
             row.cooldown_until = None
             row.last_error = None
@@ -174,12 +181,17 @@ class PostgresACPProfileRepo:
 
     async def seed_default_profiles(self, settings: Settings) -> int:
         existing = await self.list_profiles()
+        has_enabled = any(p.enabled for p in existing)
         parsed = parse_profile_specs(settings.agy_profiles)
         if parsed:
             count = 0
             existing_ids = {p.id for p in existing}
             for item in parsed:
                 if item.id not in existing_ids:
+                    if has_enabled:
+                        item.enabled = False
+                    elif item.enabled:
+                        has_enabled = True
                     await self.upsert_profile(item)
                     count += 1
             return count
@@ -192,6 +204,7 @@ class PostgresACPProfileRepo:
                 tier=ACPProfileTier.PRO,
                 app_data_dir=settings.agy_app_data_dir,
                 priority=80,
+                enabled=True,
             )
         )
         return 1

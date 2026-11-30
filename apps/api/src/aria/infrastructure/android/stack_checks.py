@@ -7,6 +7,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from aria.infrastructure.tools.android_tools import resolve_android_cli
+
 IS_WIN = sys.platform == "win32"
 
 
@@ -26,7 +28,10 @@ async def run_check_cmd(cwd: Path, *cmd: str, timeout: float = 120.0) -> tuple[i
 
 
 def detect_dir_stack(directory: Path) -> str:
-    if (directory / "settings.gradle.kts").exists() or (directory / "build.gradle.kts").exists():
+    if any(
+        (directory / f).exists()
+        for f in ("settings.gradle.kts", "build.gradle.kts", "settings.gradle", "build.gradle")
+    ):
         return "android-kmp"
     if (directory / "pyproject.toml").exists():
         return "python"
@@ -149,7 +154,7 @@ async def verify_android_dir(project_dir: Path) -> tuple[bool, list[str], list[s
         outputs.append(out[-1000:])
         passed = passed and (code == 0)
 
-    android_cli = shutil.which("android")
+    android_cli = resolve_android_cli()
     if android_cli and (project_dir / ".git").exists():
         st_code, st_out = await run_check_cmd(project_dir, "git", "status", "--porcelain", timeout=5.0)
         if st_code == 0:

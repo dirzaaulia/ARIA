@@ -84,6 +84,9 @@ export function useVoiceSpeech(opts?: {
       URL.revokeObjectURL(urlRef.current);
       urlRef.current = null;
     }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
     setSpeaking(false);
   }, []);
 
@@ -153,6 +156,16 @@ export function useVoiceSpeech(opts?: {
         audio.onerror = () => setSpeaking(false);
         await audio.play();
       } catch (e) {
+        if (typeof window !== "undefined" && "speechSynthesis" in window) {
+          const clean = text.replace(/```[\s\S]*?```/g, " code omitted ").replace(/[`*_#>~|]+/g, " ").trim().slice(0, 1200);
+          if (clean) {
+            const utt = new SpeechSynthesisUtterance(clean);
+            utt.onend = () => setSpeaking(false);
+            utt.onerror = () => setSpeaking(false);
+            window.speechSynthesis.speak(utt);
+            return;
+          }
+        }
         setSpeaking(false);
         setVoiceError(e instanceof Error ? e.message : "Voice synthesis failed");
       }

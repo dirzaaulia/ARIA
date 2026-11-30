@@ -1,7 +1,48 @@
 let authHandler: (() => void) | null = null;
+const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
+const BASE_STORAGE_KEY = "aria_api_base";
 
 export function registerAuthHandler(fn: () => void): void {
   authHandler = fn;
+}
+
+export function isAllowedLocalBase(raw: string): boolean {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return true;
+  try {
+    const u = new URL(trimmed);
+    return u.protocol === "http:" && LOCAL_HOSTS.has(u.hostname) && u.pathname === "/" && !u.search && !u.hash;
+  } catch {
+    return false;
+  }
+}
+
+export function getApiBaseUrl(): string {
+  if (typeof window === "undefined") return "";
+  const stored = (window.localStorage.getItem(BASE_STORAGE_KEY) ?? "").trim().replace(/\/+$/, "");
+  return stored && isAllowedLocalBase(stored) ? stored : "";
+}
+
+export function setApiBaseUrl(base: string): void {
+  if (typeof window === "undefined") return;
+  const normalized = base.trim().replace(/\/+$/, "");
+  if (!normalized) {
+    window.localStorage.removeItem(BASE_STORAGE_KEY);
+    return;
+  }
+  if (!isAllowedLocalBase(normalized)) {
+    throw new Error("Local backend URL must be http://127.0.0.1:<port> or http://localhost:<port>");
+  }
+  window.localStorage.setItem(BASE_STORAGE_KEY, normalized);
+}
+
+export function isLocalDirectMode(): boolean {
+  return Boolean(getApiBaseUrl());
+}
+
+export function resolveApiUrl(path: string): string {
+  const base = getApiBaseUrl();
+  return base ? `${base}${path}` : path;
 }
 
 export function getApiToken(): string {
@@ -25,8 +66,8 @@ export function setApiToken(token: string): void {
 export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getApiToken();
   const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fetch(path, {
-    credentials: "include",
+  const res = await fetch(resolveApiUrl(path), {
+    credentials: isLocalDirectMode() ? "omit" : "include",
     ...init,
     headers: { "Content-Type": "application/json", ...authHeaders, ...(init?.headers ?? {}) },
   });

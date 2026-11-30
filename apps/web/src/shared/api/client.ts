@@ -1,4 +1,4 @@
-import { req } from "./http";
+import { getApiToken, isLocalDirectMode, req, resolveApiUrl } from "./http";
 import type {
   AcpProfileItem,
   AgentFleetResponse,
@@ -17,10 +17,20 @@ import type {
   ModelQualificationResult,
   OtelSpan,
   RegisteredModelItem,
+  SystemDiagnosis,
   Workspace,
 } from "./types";
 
-export { getApiToken, registerAuthHandler, setApiToken } from "./http";
+export {
+  getApiBaseUrl,
+  getApiToken,
+  isAllowedLocalBase,
+  isLocalDirectMode,
+  registerAuthHandler,
+  resolveApiUrl,
+  setApiBaseUrl,
+  setApiToken,
+} from "./http";
 export { createEventSocket, resolveWsUrl } from "./ws";
 
 export const ariaApi = {
@@ -62,9 +72,14 @@ export const ariaApi = {
     voice = "en-US-AvaMultilingualNeural",
     rate = "+0%"
   ): Promise<Blob> => {
-    const res = await fetch("/api/voice/synthesize", {
+    const tok = getApiToken();
+    const res = await fetch(resolveApiUrl("/api/voice/synthesize"), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: isLocalDirectMode() ? "omit" : "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+      },
       body: JSON.stringify({ text, voice, rate }),
     });
     if (!res.ok) throw new Error((await res.text()) || `Voice HTTP ${res.status}`);
@@ -133,6 +148,7 @@ export const ariaApi = {
       body: JSON.stringify({ approved, note }),
     }),
   getFleet: () => req<AgentFleetResponse>("/api/agents/fleet"),
+  diagnoseSystem: () => req<SystemDiagnosis>("/api/system/diagnose"),
   getLiveFreeModels: () => req<Record<string, string[]>>("/api/agents/fleet/models"),
   listModelRegistry: (opts?: { status?: string; gateway?: string }) => {
     const params = new URLSearchParams();
@@ -162,6 +178,10 @@ export const ariaApi = {
     req<AcpProfileItem>(`/api/agents/fleet/acp-profiles/${encodeURIComponent(profileId)}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+    }),
+  activateAcpProfile: (profileId: string) =>
+    req<AcpProfileItem>(`/api/agents/fleet/acp-profiles/${encodeURIComponent(profileId)}/activate`, {
+      method: "POST",
     }),
   resetAcpProfile: (profileId: string) =>
     req<AcpProfileItem>(`/api/agents/fleet/acp-profiles/${encodeURIComponent(profileId)}/reset`, {

@@ -1,158 +1,70 @@
-"""Cross-platform PostgreSQL database manager + Windows-safe LangGraph Checkpointer."""
+"""Cross-platform dual DatabaseManager supporting PostgreSQL+pgvector and Embedded SQLite."""
 
 import asyncio
-import selectors
 import sys
-import threading
-from collections.abc import AsyncIterator, Sequence
+from pathlib import Path
 from typing import Any
 
-from langchain_core.runnables import RunnableConfig
-from langgraph.checkpoint.base import (
-    BaseCheckpointSaver,
-    ChannelVersions,
-    Checkpoint,
-    CheckpointMetadata,
-    CheckpointTuple,
-)
+import aiosqlite
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.persistence.models import Base
+from aria.infrastructure.persistence.win_checkpointer import WindowsPostgresSaverProxy
 
 
-class _WindowsPostgresSaverProxy(BaseCheckpointSaver[Any]):
-    """Runs psycopg AsyncPostgresSaver inside a dedicated SelectorEventLoop thread on Windows.
-
-    Keeps the main ProactorEventLoop free for ACP stdio subprocesses and FastAPI WebSockets.
-    """
-
-    def __init__(self, dsn: str) -> None:
-        super().__init__()
-        self._dsn = dsn
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._thread: threading.Thread | None = None
-        self._pool: AsyncConnectionPool[AsyncConnection[DictRow]] | None = None
-        self._inner: AsyncPostgresSaver | None = None
-
-    def start(self) -> None:
-        ready = threading.Event()
-        err_holder: list[BaseException] = []
-
-        def _worker() -> None:
-            loop = asyncio.SelectorEventLoop(selectors.SelectSelector())
-            asyncio.set_event_loop(loop)
-            self._loop = loop
-            try:
-                loop.run_until_complete(self._init_inner())
-            except BaseException as exc:
-                err_holder.append(exc)
-            finally:
-                ready.set()
-            if not err_holder:
-                loop.run_forever()
-            loop.close()
-
-        self._thread = threading.Thread(target=_worker, name="aria-langgraph-pg", daemon=True)
-        self._thread.start()
-        ready.wait()
-        if err_holder:
-            raise RuntimeError(f"Failed to start PostgresSaver thread: {err_holder[0]}") from err_holder[0]
-        if self._inner is not None:
-            self.serde = self._inner.serde
-
-    async def _init_inner(self) -> None:
-        pool = AsyncConnectionPool(
-            conninfo=self._dsn,
-            connection_class=AsyncConnection[DictRow],
-            min_size=2,
-            max_size=8,
-            open=False,
-            kwargs={"autocommit": True, "row_factory": dict_row},
-        )
-        await pool.open()
-        saver = AsyncPostgresSaver(pool)
-        await saver.setup()
-        self._pool = pool
-        self._inner = saver
-
-    async def _call(self, coro: Any) -> Any:
-        assert self._loop is not None
-        return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coro, self._loop))
-
-    async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
-        assert self._inner is not None
-        return await self._call(self._inner.aget_tuple(config))
-
-    async def alist(
-        self,
-        config: RunnableConfig | None,
-        *,
-        filter: dict[str, Any] | None = None,
-        before: RunnableConfig | None = None,
-        limit: int | None = None,
-    ) -> AsyncIterator[CheckpointTuple]:
-        assert self._inner is not None
-
-        async def _collect() -> list[CheckpointTuple]:
-            assert self._inner is not None
-            return [x async for x in self._inner.alist(config, filter=filter, before=before, limit=limit)]
-
-        for item in await self._call(_collect()):
-            yield item
-
-    async def aput(
-        self,
-        config: RunnableConfig,
-        checkpoint: Checkpoint,
-        metadata: CheckpointMetadata,
-        new_versions: ChannelVersions,
-    ) -> RunnableConfig:
-        assert self._inner is not None
-        return await self._call(self._inner.aput(config, checkpoint, metadata, new_versions))
-
-    async def aput_writes(
-        self, config: RunnableConfig, writes: Sequence[tuple[str, Any]], task_id: str, task_path: str = ""
-    ) -> None:
-        assert self._inner is not None
-        await self._call(self._inner.aput_writes(config, writes, task_id, task_path))
-
-    async def adelete_thread(self, thread_id: str) -> None:
-        assert self._inner is not None
-        await self._call(self._inner.adelete_thread(thread_id))
-
-    async def stop(self) -> None:
-        if self._loop and self._pool:
-            await self._call(self._pool.close())
-            self._loop.call_soon_threadsafe(self._loop.stop)
-        if self._thread:
-            self._thread.join(timeout=3.0)
+def _sqlite_paths(database_url: str) -> tuple[Path | None, str]:
+    raw = database_url.strip()
+    if ":memory:" in raw:
+        return None, ":memory:"
+    path_str = raw.split(":///", 1)[-1] if ":///" in raw else raw.split("://", 1)[-1]
+    db_path = Path(path_str).expanduser()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    ckpt_path = db_path.parent / f"{db_path.stem}_checkpoints{db_path.suffix or '.db'}"
+    return db_path, str(ckpt_path)
 
 
 class DatabaseManager:
-    """Manages SQLAlchemy asyncpg engine and LangGraph Postgres Checkpointer."""
+    """Manages SQLAlchemy async engine and LangGraph Postgres/SQLite Checkpointer."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.engine: AsyncEngine = create_async_engine(
-            settings.sqlalchemy_async_url, pool_size=10, max_overflow=10, echo=False
-        )
+        self.is_sqlite = settings.is_sqlite
+        if self.is_sqlite:
+            _sqlite_paths(settings.database_url)
+            self.engine: AsyncEngine = create_async_engine(settings.sqlalchemy_async_url, echo=False)
+        else:
+            self.engine = create_async_engine(
+                settings.sqlalchemy_async_url, pool_size=10, max_overflow=10, echo=False
+            )
         self.session_factory = async_sessionmaker(self.engine, class_=AsyncSession, expire_on_commit=False)
         self._unix_pool: AsyncConnectionPool[AsyncConnection[DictRow]] | None = None
-        self._win_proxy: _WindowsPostgresSaverProxy | None = None
+        self._win_proxy: WindowsPostgresSaverProxy | None = None
+        self._sqlite_ckpt_conn: aiosqlite.Connection | None = None
         self.checkpointer: BaseCheckpointSaver[Any] | None = None
 
     async def startup(self) -> BaseCheckpointSaver[Any]:
+        if self.is_sqlite:
+            db_path, ckpt_path = _sqlite_paths(self.settings.database_url)
+            async with self.engine.begin() as conn:
+                await conn.execute(text("PRAGMA foreign_keys=ON"))
+                if db_path is not None:
+                    await conn.execute(text("PRAGMA journal_mode=WAL"))
+                await conn.run_sync(Base.metadata.create_all)
+            ckpt_conn = await aiosqlite.connect(ckpt_path)
+            sqlite_saver = AsyncSqliteSaver(ckpt_conn)
+            await sqlite_saver.setup()
+            self._sqlite_ckpt_conn = ckpt_conn
+            self.checkpointer = sqlite_saver
+            return sqlite_saver
+
         async with self.engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             has_alembic = await conn.scalar(text("SELECT to_regclass('public.alembic_version')"))
@@ -166,7 +78,7 @@ class DatabaseManager:
                 )
 
         if sys.platform == "win32":
-            proxy = _WindowsPostgresSaverProxy(self.settings.database_url)
+            proxy = WindowsPostgresSaverProxy(self.settings.database_url)
             await asyncio.to_thread(proxy.start)
             self._win_proxy = proxy
             self.checkpointer = proxy
@@ -188,6 +100,9 @@ class DatabaseManager:
         return saver
 
     async def shutdown(self) -> None:
+        if self._sqlite_ckpt_conn is not None:
+            await self._sqlite_ckpt_conn.close()
+            self._sqlite_ckpt_conn = None
         if self._win_proxy is not None:
             await self._win_proxy.stop()
         if self._unix_pool is not None:

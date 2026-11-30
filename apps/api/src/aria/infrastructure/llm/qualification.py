@@ -5,8 +5,9 @@ import re
 from typing import Any
 
 from aria.domain.agent_tools import LLMMessage, ToolSpec
-from aria.domain.model_registry import ModelLifecycle, RegisteredModel
+from aria.domain.model_registry import ModelLifecycle, ModelTrustTier, RegisteredModel
 from aria.domain.ports import ModelRegistryPort
+from aria.domain.work_privacy import is_gateway_allowed
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.llm.failure_policy import classify_failure
 from aria.infrastructure.llm.http_caller import (
@@ -47,6 +48,10 @@ class ModelQualificationService:
         spec = GATEWAY_BY_ID.get(model.gateway)
         if spec is None:
             raise ValueError(f"Unknown gateway: {model.gateway}")
+        privacy = self._settings.build_work_privacy_config()
+        is_stealth = model.trust_tier == ModelTrustTier.UNTRUSTED_STEALTH
+        if not is_gateway_allowed(privacy, model.gateway, model.model_id, is_stealth=is_stealth):
+            raise PermissionError(f"Gateway '{model.gateway}' is blocked by Work Privacy Mode")
         key = resolve_gateway_key(spec, self._settings)
         base_url = resolve_gateway_url(spec, self._settings)
         if not base_url or (not key and not spec.allows_anonymous_chat):

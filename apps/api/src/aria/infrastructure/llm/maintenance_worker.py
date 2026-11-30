@@ -43,8 +43,16 @@ class ModelMaintenanceWorker:
         self._task: asyncio.Task[None] | None = None
         self._stopping = False
 
+    @property
+    def is_running(self) -> bool:
+        return self._task is not None and not self._task.done()
+
     def start(self) -> None:
-        if not self._settings.auto_qualify_enabled or self._task is not None:
+        if (
+            self._settings.work_privacy_mode
+            or not self._settings.auto_qualify_enabled
+            or self._task is not None
+        ):
             return
         self._stopping = False
         self._task = asyncio.create_task(self._loop(), name="aria-model-maintenance")
@@ -71,6 +79,14 @@ class ModelMaintenanceWorker:
         return False
 
     async def run_once(self) -> dict[str, Any]:
+        if self._settings.work_privacy_mode:
+            return {
+                "discovered": 0,
+                "probed": 0,
+                "promoted_active": 0,
+                "results": [],
+                "skipped": "work_privacy_mode",
+            }
         models = await self._registry.list_models()
         discovered_count = 0
         if not models:

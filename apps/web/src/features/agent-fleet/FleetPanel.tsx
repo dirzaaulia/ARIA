@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Cpu, Smartphone } from "lucide-react";
+import { Bot, Cpu, ShieldCheck, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { ariaApi } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
@@ -87,29 +87,50 @@ export function FleetPanel() {
             ) : null}
           </div>
         )}
+        {fleet.privacy?.work_privacy_mode && (
+          <div className="px-2.5 py-2 rounded bg-emerald-950/30 border border-emerald-900/60 text-[11px] font-mono text-emerald-200/90 flex items-center gap-2">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+            <span>
+              Work Privacy Mode active · Local DB enforced · Allowed:{" "}
+              {fleet.privacy.allowed_providers.join(", ")}
+            </span>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
           {fleet.llm_providers.map((p) => (
-            <div key={p.id} className="p-3 rounded bg-black border border-zinc-900 space-y-1 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-zinc-200">{p.name}</span>
+            <div
+              key={p.id}
+              className={cn(
+                "p-3 rounded bg-black border space-y-1 text-xs",
+                p.privacy_blocked ? "border-zinc-900/70 opacity-60" : "border-zinc-900"
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-zinc-200 truncate">{p.name}</span>
                 <span className="font-mono text-[10px] text-emerald-400">{p.cost}</span>
               </div>
-              <div className="font-mono text-[11px] text-zinc-400">{p.model}</div>
-              <div className="flex items-center justify-between text-[10px] font-mono">
+              <div className="font-mono text-[11px] text-zinc-400 truncate">{p.model}</div>
+              <div className="flex items-center justify-between text-[10px] font-mono gap-1">
                 <span className={p.configured ? "text-emerald-400" : "text-zinc-600"}>
                   {p.configured ? "API Key Configured" : "Not Configured"}
                 </span>
-                {p.circuit_state && (
-                  <span
-                    className={cn(
-                      "px-1.5 py-0.5 rounded uppercase",
-                      p.circuit_state === "closed"
-                        ? "bg-emerald-950 text-emerald-300"
-                        : "bg-amber-950 text-amber-300"
-                    )}
-                  >
-                    {p.circuit_state}
+                {p.privacy_blocked ? (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-950/80 text-rose-300 uppercase">
+                    BLOCKED (WORK MODE)
                   </span>
+                ) : (
+                  p.circuit_state && (
+                    <span
+                      className={cn(
+                        "px-1.5 py-0.5 rounded uppercase",
+                        p.circuit_state === "closed"
+                          ? "bg-emerald-950 text-emerald-300"
+                          : "bg-amber-950 text-amber-300"
+                      )}
+                    >
+                      {p.circuit_state}
+                    </span>
+                  )
                 )}
               </div>
             </div>

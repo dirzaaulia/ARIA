@@ -14,6 +14,7 @@ from aria.application.services.compaction import ConversationCompactor
 from aria.application.services.conversation_service import ConversationService
 from aria.application.services.mission_service import MissionService
 from aria.domain.events import DomainEvent, EventKind
+from aria.domain.work_privacy import is_local_database_url
 from aria.infrastructure.acp.antigravity_adapter import AntigravityACPAdapter
 from aria.infrastructure.agent.native_coding_agent import NativeCodingAgent
 from aria.infrastructure.android.android_toolkit import AndroidAndStackVerifier
@@ -80,7 +81,9 @@ class AppContainer:
         self.conversation_repo = PostgresConversationRepo(self.db.session_factory)
         self.approval_repo = PostgresApprovalRepo(self.db.session_factory)
         self.workspace_repo = PostgresWorkspaceRepo(self.db.session_factory)
-        self.memory_repo = PgVectorMemoryRepo(self.db.session_factory, self.settings.embed_model_name)
+        self.memory_repo = PgVectorMemoryRepo(
+            self.db.session_factory, self.settings.embed_model_name, is_sqlite=self.db.is_sqlite
+        )
         self.model_registry_repo = PostgresModelRegistryRepo(self.db.session_factory)
         self.acp_profile_repo = PostgresACPProfileRepo(self.db.session_factory)
         self.telemetry = OTelPostgresRecorder(self.db.session_factory)
@@ -98,7 +101,11 @@ class AppContainer:
             self.settings, self.model_discovery, self.model_qualifier, self.model_registry_repo
         )
         self.verifier = AndroidAndStackVerifier()
-        self.worktrees = GitWorktreeManager(self.settings.worktree_folder_name)
+        privacy = self.settings.build_work_privacy_config()
+        self.worktrees = GitWorktreeManager(
+            self.settings.worktree_folder_name,
+            protected_branches=privacy.protected_branches if privacy.enabled else frozenset(),
+        )
 
         self.context_engine = ContextEngine(self.memory_repo)
         self.compactor = ConversationCompactor(self.llm_router)
@@ -108,6 +115,12 @@ class AppContainer:
         self.conversation_service: ConversationService | None = None
 
     async def startup(self) -> None:
+        privacy = self.settings.build_work_privacy_config()
+        if privacy.enabled and not is_local_database_url(self.settings.database_url):
+            raise RuntimeError(
+                "Work Privacy Mode requires a local PostgreSQL host (127.0.0.1 / localhost). "
+                "Refusing remote database connection."
+            )
         checkpointer = await self.db.startup()
 
         async def _wait_perm(req: Any) -> bool:
@@ -144,6 +157,7 @@ class AppContainer:
             compactor=self.compactor,
         )
         await self.acp_profile_repo.seed_default_profiles(self.settings)
+        await self.acp_profile_repo.enforce_single_active()
         await self.mission_service.reconcile_orphaned_missions()
         self.model_maintenance.start()
         if self.settings.api_token:

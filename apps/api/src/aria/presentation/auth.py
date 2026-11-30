@@ -97,6 +97,8 @@ async def verify_api_token(request: HTTPConnection) -> None:
         return
 
     token = _extract_bearer(headers.get("authorization", ""))
+    if not token and request.scope.get("method") == "GET" and "/artifacts/" in request.url.path:
+        token = request.query_params.get("token", "")
     if not _check_token(settings.api_token, token):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

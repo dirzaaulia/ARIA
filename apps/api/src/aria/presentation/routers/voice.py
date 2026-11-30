@@ -1,11 +1,12 @@
-"""Zero-cost neural speech synthesis router powered by edge-tts."""
+"""Zero-cost neural speech synthesis router powered by edge-tts (blocked in Work Mode)."""
 
 import re
 
 import edge_tts
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from aria.infrastructure.config.settings import get_settings
 from aria.presentation.schemas import VoiceSynthesizeRequest
 
 router = APIRouter(prefix="/api/voice", tags=["Voice"])
@@ -22,7 +23,14 @@ def _clean_for_speech(raw: str) -> str:
 
 
 @router.post("/synthesize")
-async def synthesize_speech(body: VoiceSynthesizeRequest) -> StreamingResponse:
+async def synthesize_speech(body: VoiceSynthesizeRequest, request: Request) -> StreamingResponse:
+    container = getattr(request.app.state, "container", None)
+    settings = getattr(container, "settings", None) or get_settings()
+    if settings.work_privacy_mode and not settings.allow_cloud_voice_in_work_mode:
+        raise HTTPException(
+            status_code=403,
+            detail="Cloud TTS (edge-tts) is disabled in Work Privacy Mode; using offline browser speech.",
+        )
     spoken = _clean_for_speech(body.text)
     if not spoken:
         raise HTTPException(status_code=400, detail="No speakable text provided")

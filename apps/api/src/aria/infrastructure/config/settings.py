@@ -5,6 +5,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from aria.domain.work_privacy import WorkPrivacyConfig, parse_csv_set
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -22,14 +24,14 @@ class Settings(BaseSettings):
     require_auth_on_remote: bool = True
     trusted_proxy_emails: str = ""
     public_url: str = ""
-    cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
+    cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000,https://aria.dirzaaulia.com"
     worktree_folder_name: str = ".aria-worktrees"
     embed_model_name: str = "BAAI/bge-small-en-v1.5"
     mcp_config_path: str = "mcp_servers.json"
     max_verify_retries: int = 2
     acp_task_timeout_s: float = 600.0
     acp_pool_idle_ttl_s: float = 600.0
-    acp_pool_max_warm: int = 4
+    acp_pool_max_warm: int = 1
     agy_profiles: str = ""
     acp_rate_limit_cooldown_s: int = 900
     acp_quota_cooldown_s: int = 3600
@@ -37,6 +39,18 @@ class Settings(BaseSettings):
     auto_qualify_interval_s: int = 21600
     auto_qualify_batch_size: int = 4
     native_agent_max_steps: int = 18
+
+    # Corporate Work Privacy Mode & local/whitelisted endpoints
+    work_privacy_mode: bool = False
+    allowed_providers: str = "ollama,corporate,groq,sambanova,cloudflare"
+    allowed_models: str = ""
+    protected_git_branches: str = "main,master,develop"
+    allow_cloud_voice_in_work_mode: bool = False
+    ollama_base_url: str = ""
+    ollama_models: str = "qwen2.5-coder:14b,qwen2.5-coder:7b"
+    corporate_base_url: str = ""
+    corporate_api_key: str = ""
+    corporate_models: str = ""
 
     # Non-prefixed $0 Tier A & Tier B provider keys read from environment / .env
     gemini_api_key: str = ""
@@ -60,9 +74,17 @@ class Settings(BaseSettings):
     )
 
     @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.strip().lower().startswith("sqlite")
+
+    @property
     def sqlalchemy_async_url(self) -> str:
         if self.database_url.startswith("postgresql://"):
             return self.database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        if self.database_url.startswith("sqlite:///"):
+            return self.database_url.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
+        if self.database_url.startswith("sqlite://") and "+aiosqlite" not in self.database_url:
+            return self.database_url.replace("sqlite://", "sqlite+aiosqlite://", 1)
         return self.database_url
 
     @property
@@ -73,6 +95,15 @@ class Settings(BaseSettings):
 
     def is_remote_bind(self) -> bool:
         return self.api_host not in {"127.0.0.1", "localhost", "::1"}
+
+    def build_work_privacy_config(self) -> WorkPrivacyConfig:
+        return WorkPrivacyConfig(
+            enabled=self.work_privacy_mode,
+            allowed_providers=parse_csv_set(self.allowed_providers),
+            allowed_models=parse_csv_set(self.allowed_models),
+            protected_branches=parse_csv_set(self.protected_git_branches),
+            allow_cloud_voice=self.allow_cloud_voice_in_work_mode,
+        )
 
 
 class ProviderKeys(BaseSettings):

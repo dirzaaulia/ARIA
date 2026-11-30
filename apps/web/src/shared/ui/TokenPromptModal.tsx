@@ -2,7 +2,7 @@
 
 import { KeyRound, X } from "lucide-react";
 import { useState } from "react";
-import { ariaApi, getApiToken, setApiToken } from "@/shared/api/client";
+import { ariaApi, getApiToken, isLocalDirectMode, setApiToken } from "@/shared/api/client";
 
 interface Props {
   open: boolean;
@@ -23,7 +23,7 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
     setBusy(true);
     try {
       await ariaApi.loginWithSession({ token });
-      setApiToken("");
+      setApiToken(isLocalDirectMode() ? token : "");
       onSaved();
       onClose();
     } catch {

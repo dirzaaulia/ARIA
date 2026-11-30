@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ariaApi, getApiToken, registerAuthHandler, resolveWsUrl } from "./client";
+import {
+  ariaApi,
+  getApiToken,
+  isAllowedLocalBase,
+  registerAuthHandler,
+  resolveApiUrl,
+  resolveWsUrl,
+  setApiBaseUrl,
+} from "./client";
 
 describe("ariaApi client", () => {
   afterEach(() => {
@@ -21,11 +29,31 @@ describe("ariaApi client", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/workspaces",
       expect.objectContaining({
+        credentials: "include",
         headers: expect.objectContaining({
           Authorization: "Bearer tok-abc",
           "Content-Type": "application/json",
         }),
       })
+    );
+  });
+
+  it("supports Direct Local Mode (127.0.0.1) for REST and WebSocket and rejects non-local hosts", async () => {
+    expect(isAllowedLocalBase("http://127.0.0.1:8765")).toBe(true);
+    expect(isAllowedLocalBase("https://evil.example.com")).toBe(false);
+    expect(() => setApiBaseUrl("https://evil.example.com")).toThrow();
+
+    setApiBaseUrl("http://127.0.0.1:8765/");
+    window.localStorage.setItem("aria_api_token", "tok-local");
+    expect(resolveApiUrl("/api/workspaces")).toBe("http://127.0.0.1:8765/api/workspaces");
+    expect(resolveWsUrl()).toBe("ws://127.0.0.1:8765/api/ws/events");
+
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
+    vi.stubGlobal("fetch", fetchMock);
+    await ariaApi.listWorkspaces();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:8765/api/workspaces",
+      expect.objectContaining({ credentials: "omit" })
     );
   });
 

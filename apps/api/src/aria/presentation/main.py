@@ -1,5 +1,6 @@
 """FastAPI Application Factory with PostgreSQL + LangGraph lifespan."""
 
+import sys
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from aria.presentation.routers import (
     conversations,
     missions,
     ops,
+    system_diag,
     voice,
     workspaces,
 )
@@ -59,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_private_network=True,
     )
 
     limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60.0)
@@ -82,38 +85,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         workspaces.router,
         ops.router,
         acp_profiles.router,
+        system_diag.router,
         voice.router,
     ):
         app.include_router(router, dependencies=auth_deps)
 
     @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "healthy", "service": "aria-control-plane", "version": "2.0.0"}
+    async def health(request: Request) -> dict[str, object]:
+        c: AppContainer = request.app.state.container
+        return {
+            "status": "healthy",
+            "service": "aria-control-plane",
+            "version": "2.0.0",
+            "os": sys.platform,
+            "work_privacy_mode": c.settings.work_privacy_mode,
+        }
 
     @app.get("/health/ready")
     async def health_ready(request: Request, response: Response) -> dict[str, object]:
         c: AppContainer = request.app.state.container
+        is_sqlite = bool(getattr(c.db, "is_sqlite", False))
         db_ok = False
         pgvector_ok = False
         try:
             async with c.db.session_factory() as session:
                 await session.execute(text("SELECT 1"))
                 db_ok = True
-                ext = await session.scalar(
-                    text("SELECT extname FROM pg_extension WHERE extname = 'vector'")
-                )
-                pgvector_ok = ext == "vector"
+                if not is_sqlite:
+                    ext = await session.scalar(
+                        text("SELECT extname FROM pg_extension WHERE extname = 'vector'")
+                    )
+                    pgvector_ok = ext == "vector"
         except Exception:
             db_ok = False
-        ready = db_ok and pgvector_ok and c.db.checkpointer is not None
+        ready = db_ok and (is_sqlite or pgvector_ok) and c.db.checkpointer is not None
         if not ready:
             response.status_code = 503
-        return {
+        payload: dict[str, object] = {
             "status": "ready" if ready else "degraded",
             "database": db_ok,
             "pgvector": pgvector_ok,
             "checkpointer": c.db.checkpointer is not None,
         }
+        if is_sqlite:
+            payload["backend"] = "sqlite"
+        return payload
 
     return app
 

@@ -106,12 +106,14 @@ export interface AgentFleetResponse {
   llm_providers: Array<{
     id: string;
     name: string;
+    tier?: string;
     model: string;
     configured: boolean;
     cost: string;
     circuit_state?: string;
     failures?: number;
     last_error: string | null;
+    privacy_blocked?: boolean;
   }>;
   mcp_servers?: Array<{
     name: string;
@@ -131,6 +133,13 @@ export interface AgentFleetResponse {
       details?: string;
     };
   };
+  privacy?: {
+    work_privacy_mode: boolean;
+    allowed_providers: string[];
+    allowed_models: string[];
+    protected_branches: string[];
+    local_db_enforced: boolean;
+  };
 }
 
 export interface AcpProfileItem {
@@ -147,6 +156,10 @@ export interface AcpProfileItem {
   last_used_at: string | null;
   last_error: string | null;
   login_command: string;
+  quota_health?: "healthy" | "low" | "exhausted" | "auth_required";
+  soft_quota_limit?: number;
+  usage_ratio?: number;
+  quota_warning?: string | null;
 }
 
 export interface OtelSpan {
@@ -206,4 +219,24 @@ export interface ModelQualificationResult {
   category_scores?: Record<string, number>;
   avg_latency_ms?: number;
   error?: string;
+}
+
+export interface SystemDiagCheck {
+  id: string;
+  label: string;
+  status: "ok" | "warn" | "opt" | "fail";
+  detail: string;
+  fix_cmd: string | null;
+}
+
+export interface SystemDiagnosis {
+  os: string;
+  hostname: string;
+  python: string;
+  work_privacy_mode: boolean;
+  service_installed: boolean;
+  database: { backend: string; ok: boolean; local_only: boolean };
+  checks: SystemDiagCheck[];
+  ready_score: number;
+  summary: string;
 }

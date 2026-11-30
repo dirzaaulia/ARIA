@@ -1,17 +1,27 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Bot, FileDiff, KeyRound, ShieldAlert, Terminal } from "lucide-react";
-import { useEffect } from "react";
+import { Activity, Bot, FileDiff, KeyRound, ShieldAlert, ShieldCheck, Stethoscope, Terminal } from "lucide-react";
+import { useEffect, useState } from "react";
 import { type ControlTab, useControlStore } from "@/entities/control-plane/store";
+import { AcpAccountSwitcher } from "@/features/agent-fleet/AcpAccountSwitcher";
 import { FleetPanel } from "@/features/agent-fleet/FleetPanel";
 import { ApprovalPanel } from "@/features/approval-center/ApprovalPanel";
 import { ContextObservabilityPanel } from "@/features/context-inspector/ContextObservabilityPanel";
 import { ConversationPanel } from "@/features/conversation-stream/ConversationPanel";
 import { DiffPanel } from "@/features/diff-center/DiffPanel";
 import { WorkspaceSidebar } from "@/features/workspace-sidebar/WorkspaceSidebar";
-import { ariaApi, createEventSocket, registerAuthHandler } from "@/shared/api/client";
+import {
+  ariaApi,
+  createEventSocket,
+  isAllowedLocalBase,
+  registerAuthHandler,
+  setApiBaseUrl,
+  setApiToken,
+} from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
+import { HostTargetSwitcher } from "@/shared/ui/HostTargetSwitcher";
+import { LocalDiagnosticWizard } from "@/shared/ui/LocalDiagnosticWizard";
 import { TokenPromptModal } from "@/shared/ui/TokenPromptModal";
 
 const TABS: Array<{ id: ControlTab; label: string; icon: typeof Terminal }> = [
@@ -24,18 +34,46 @@ const TABS: Array<{ id: ControlTab; label: string; icon: typeof Terminal }> = [
 
 export default function ControlCenterPage() {
   const qc = useQueryClient();
-  const { activeTab, setTab, pushEvent, wsStatus, setWsStatus, authModalOpen, setAuthModalOpen } =
-    useControlStore();
+  const [hostEpoch, setHostEpoch] = useState(0);
+  const [diagOpen, setDiagOpen] = useState(false);
+  const {
+    activeTab,
+    setTab,
+    setWorkspace,
+    pushEvent,
+    wsStatus,
+    setWsStatus,
+    authModalOpen,
+    setAuthModalOpen,
+  } = useControlStore();
 
   const { data: approvals = [] } = useQuery({
-    queryKey: ["approvals"],
+    queryKey: ["approvals", hostEpoch],
     queryFn: ariaApi.listApprovals,
     refetchInterval: 4000,
+  });
+
+  const { data: fleet } = useQuery({
+    queryKey: ["fleet", hostEpoch],
+    queryFn: ariaApi.getFleet,
+    staleTime: 30000,
   });
 
   useEffect(() => {
     registerAuthHandler(() => setAuthModalOpen(true));
     const params = new URLSearchParams(window.location.search);
+    const localBase = params.get("local");
+    const token = params.get("token");
+    if (localBase && isAllowedLocalBase(localBase)) {
+      setApiBaseUrl(localBase);
+      if (token) setApiToken(token);
+      window.history.replaceState({}, "", window.location.pathname);
+      setAuthModalOpen(false);
+      setWorkspace("");
+      setHostEpoch((n) => n + 1);
+      qc.clear();
+      return;
+    }
     const magic = params.get("magic");
     if (magic) {
       void ariaApi
@@ -47,6 +85,9 @@ export default function ControlCenterPage() {
         })
         .catch(() => setAuthModalOpen(true));
     }
+  }, [qc, setAuthModalOpen, setWorkspace]);
+
+  useEffect(() => {
     let wasReconnecting = false;
     const close = createEventSocket(
       (ev) => {
@@ -64,6 +105,7 @@ export default function ControlCenterPage() {
           qc.invalidateQueries({ queryKey: ["conversations"] });
           qc.invalidateQueries({ queryKey: ["diffs"] });
           qc.invalidateQueries({ queryKey: ["approvals"] });
+          qc.invalidateQueries({ queryKey: ["acp-profiles"] });
         }
       },
       (status) => {
@@ -76,12 +118,12 @@ export default function ControlCenterPage() {
       }
     );
     return close;
-  }, [pushEvent, qc, setAuthModalOpen, setWsStatus]);
+  }, [hostEpoch, pushEvent, qc, setWsStatus]);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#050505] text-zinc-100 overflow-hidden">
       <header className="h-11 px-4 border-b border-zinc-800/80 bg-[#08080a] flex items-center justify-between flex-shrink-0">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <div
             className={cn(
               "w-2 h-2 rounded-full",
@@ -93,7 +135,33 @@ export default function ControlCenterPage() {
             )}
           />
           <span className="text-xs font-bold tracking-widest uppercase">A.R.I.A.</span>
-          <span className="text-[11px] font-mono text-zinc-500">
+          <HostTargetSwitcher
+            hostEpoch={hostEpoch}
+            onHostChanged={() => {
+              setWorkspace("");
+              setHostEpoch((n) => n + 1);
+              qc.clear();
+            }}
+            onOpenWizard={() => setDiagOpen(true)}
+          />
+          <button
+            type="button"
+            onClick={() => setDiagOpen(true)}
+            title="Automated Local Setup & Diagnosis Wizard"
+            className="px-2 py-1 rounded-md border border-zinc-800 bg-zinc-900/80 hover:border-zinc-600 text-[11px] font-mono text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Stethoscope className="w-3 h-3" />
+            <span className="hidden md:inline">Diagnose</span>
+          </button>
+          {fleet?.privacy?.work_privacy_mode && (
+            <span
+              title={`Work Privacy Mode ON · Local DB only · Allowed: ${fleet.privacy.allowed_providers.join(", ")}`}
+              className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-700/70 text-[10px] font-mono font-semibold text-emerald-300 inline-flex items-center gap-1"
+            >
+              <ShieldCheck className="w-3 h-3" /> WORK SAFE
+            </span>
+          )}
+          <span className="hidden xl:inline text-[11px] font-mono text-zinc-500">
             Workspace Control Plane · $0 · {wsStatus}
           </span>
         </div>
@@ -121,6 +189,7 @@ export default function ControlCenterPage() {
               </button>
             );
           })}
+          <AcpAccountSwitcher />
           <button
             onClick={() => setAuthModalOpen(true)}
             title="Configure API Access Token"
@@ -133,7 +202,19 @@ export default function ControlCenterPage() {
       <TokenPromptModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSaved={() => qc.invalidateQueries()}
+        onSaved={() => {
+          setHostEpoch((n) => n + 1);
+          qc.invalidateQueries();
+        }}
+      />
+      <LocalDiagnosticWizard
+        open={diagOpen}
+        onClose={() => setDiagOpen(false)}
+        onConnected={() => {
+          setWorkspace("");
+          setHostEpoch((n) => n + 1);
+          qc.clear();
+        }}
       />
 
       <main className="flex-1 flex overflow-hidden">

@@ -1,8 +1,10 @@
-"""Tier A & Tier B $0 LLM gateway catalog and trust-tier classification."""
+"""Local, Corporate & Tier A/B $0 LLM gateway catalog and trust/privacy helpers."""
 
 from dataclasses import dataclass
+from typing import Any
 
 from aria.domain.model_registry import ModelTrustTier
+from aria.domain.work_privacy import is_gateway_allowed
 from aria.infrastructure.config.settings import Settings
 
 _STEALTH_MARKERS = (
@@ -79,12 +81,29 @@ GATEWAY_SPECS: tuple[GatewaySpec, ...] = (
         allows_anonymous_catalog=True, allows_anonymous_chat=True,
         default_trust_tier=ModelTrustTier.UNTRUSTED_STEALTH, default_models=("default",),
     ),
+    GatewaySpec(
+        "ollama", "Local Ollama / LM Studio ($0 Offline)", "{ollama_base_url}", "L", "",
+        allows_anonymous_catalog=True, allows_anonymous_chat=True,
+        default_models=("qwen2.5-coder:14b", "qwen2.5-coder:7b"),
+    ),
+    GatewaySpec(
+        "corporate", "Corporate OpenAI-Compatible Gateway", "{corporate_base_url}", "C",
+        "corporate_api_key", default_models=(),
+    ),
 )
 
 GATEWAY_BY_ID: dict[str, GatewaySpec] = {s.id: s for s in GATEWAY_SPECS}
 
 
+def split_models(raw: str) -> list[str]:
+    return [m.strip() for m in raw.split(",") if m.strip()]
+
+
 def resolve_gateway_url(spec: GatewaySpec, settings: Settings) -> str:
+    if "{ollama_base_url}" in spec.base_url:
+        return settings.ollama_base_url.strip().rstrip("/")
+    if "{corporate_base_url}" in spec.base_url:
+        return settings.corporate_base_url.strip().rstrip("/")
     if "{account_id}" in spec.base_url:
         acct = settings.cloudflare_account_id.strip()
         return spec.base_url.replace("{account_id}", acct) if acct else ""
@@ -92,7 +111,22 @@ def resolve_gateway_url(spec: GatewaySpec, settings: Settings) -> str:
 
 
 def resolve_gateway_key(spec: GatewaySpec, settings: Settings) -> str:
+    if not spec.api_key_attr:
+        return ""
     return str(getattr(settings, spec.api_key_attr, "") or "").strip()
+
+
+def resolve_gateway_models(spec: GatewaySpec, settings: Settings) -> list[str]:
+    attr_map = {
+        "ollama": "ollama_models",
+        "corporate": "corporate_models",
+        "gemini": "gemini_models",
+        "groq": "groq_models",
+        "openrouter": "openrouter_models",
+    }
+    if (attr := attr_map.get(spec.id)) and (vals := split_models(str(getattr(settings, attr, "")))):
+        return vals
+    return list(spec.default_models)
 
 
 def classify_trust_tier(spec: GatewaySpec, model_id: str) -> ModelTrustTier:
@@ -102,3 +136,34 @@ def classify_trust_tier(spec: GatewaySpec, model_id: str) -> ModelTrustTier:
     if any(marker in low for marker in _STEALTH_MARKERS):
         return ModelTrustTier.UNTRUSTED_STEALTH
     return ModelTrustTier.TRUSTED
+
+
+def format_provider_status(settings: Settings, breaker: Any) -> list[dict[str, Any]]:
+    privacy = settings.build_work_privacy_config()
+    prefixed = {"gemini", "groq", "openrouter"}
+    out: list[dict[str, Any]] = []
+    for spec in GATEWAY_SPECS:
+        url = resolve_gateway_url(spec, settings)
+        key = resolve_gateway_key(spec, settings)
+        configured = bool(url) and (bool(key) or spec.allows_anonymous_chat)
+        models = resolve_gateway_models(spec, settings)
+        primary = models[0] if models else ""
+        pid = f"{spec.id}-free" if spec.id in prefixed else spec.id
+        snap = breaker.snapshot(f"{pid}:{primary}" if primary else pid)
+        is_stealth = spec.default_trust_tier == ModelTrustTier.UNTRUSTED_STEALTH
+        allowed = is_gateway_allowed(privacy, spec.id, is_stealth=is_stealth)
+        out.append(
+            {
+                "id": pid,
+                "name": spec.name,
+                "tier": spec.tier,
+                "model": " -> ".join(models) or ("(configured)" if configured else "unconfigured"),
+                "configured": configured,
+                "cost": "Company" if spec.id == "corporate" else "$0",
+                "circuit_state": snap["state"],
+                "failures": snap["failures"],
+                "last_error": snap["last_error"],
+                "privacy_blocked": privacy.enabled and not allowed,
+            }
+        )
+    return out

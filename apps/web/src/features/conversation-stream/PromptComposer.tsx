@@ -32,7 +32,7 @@ const MODE_LABELS: Array<{ value: ExecutionMode; label: string }> = [
 const ENGINE_LABELS: Array<{ value: EnginePreference; label: string }> = [
   { value: "auto", label: "Engine: Auto" },
   { value: "native", label: "Native $0" },
-  { value: "acp", label: "ACP Pool" },
+  { value: "acp", label: "Antigravity CLI" },
 ];
 
 export function PromptComposer({

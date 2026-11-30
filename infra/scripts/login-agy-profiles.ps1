@@ -2,6 +2,7 @@
 param(
     [string]$ApiUrl = "http://127.0.0.1:8765",
     [string]$Token = $env:ARIA_API_TOKEN,
+    [string]$ProfileId = "",
     [string[]]$AppDataDirs = @()
 )
 
@@ -25,9 +26,9 @@ if ($AppDataDirs.Count -gt 0) {
     if ($Token) { $headers["Authorization"] = "Bearer $Token" }
     $profiles = Invoke-RestMethod -Uri "$ApiUrl/api/agents/fleet/acp-profiles" -Headers $headers
     foreach ($p in $profiles) {
-        if ($p.enabled -and $p.app_data_dir -ne "antigravity-cli") {
-            $targets += $p
-        }
+        if ($p.app_data_dir -eq "antigravity-cli") { continue }
+        if ($ProfileId -and $p.id -ne $ProfileId) { continue }
+        $targets += $p
     }
 }
 

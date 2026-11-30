@@ -1,7 +1,11 @@
-import { getApiToken, req } from "./http";
+import { getApiBaseUrl, getApiToken, isLocalDirectMode, req } from "./http";
 import type { MissionEvent } from "./types";
 
 export function resolveWsUrl(): string {
+  const localBase = getApiBaseUrl();
+  if (localBase) {
+    return `${localBase.replace(/^http/, "ws")}/api/ws/events`;
+  }
   const explicit = process.env.NEXT_PUBLIC_WS_URL;
   if (explicit) return explicit;
   if (typeof window === "undefined") return "";
@@ -27,7 +31,7 @@ export function createEventSocket(
     if (closed) return;
     onStatus?.(attempt === 0 ? "connecting" : "reconnecting");
     let wsUrl = baseUrl;
-    if (getApiToken()) {
+    if (getApiToken() || isLocalDirectMode()) {
       try {
         const { ticket } = await req<{ ticket: string; expires_in: number }>("/api/auth/ws-ticket", {
           method: "POST",

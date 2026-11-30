@@ -5,8 +5,9 @@ from typing import Any
 
 import httpx
 
-from aria.domain.model_registry import ModelLifecycle, RegisteredModel
+from aria.domain.model_registry import ModelLifecycle, ModelTrustTier, RegisteredModel
 from aria.domain.ports import ModelRegistryPort
+from aria.domain.work_privacy import is_gateway_allowed
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.llm.provider_catalog import (
     GATEWAY_SPECS,
@@ -63,21 +64,28 @@ def _extract_model(spec: GatewaySpec, item: dict[str, Any]) -> RegisteredModel:
     raw_id = str(item.get("id") or item.get("name", "")).removeprefix("models/")
     display = str(item.get("displayName") or item.get("name") or raw_id)[:155]
     ctx = item.get("context_length") or item.get("inputTokenLimit")
-    auth_mode = "anonymous" if spec.allows_anonymous_chat else "api-key"
+    if spec.tier == "L":
+        auth_mode, acc_type, prio = "local", "local", 90
+    elif spec.tier == "C":
+        auth_mode, acc_type, prio = "api-key", "corporate", 90
+    else:
+        auth_mode = "anonymous" if spec.allows_anonymous_chat else "api-key"
+        acc_type = "stealth" if "stealth/" in raw_id or raw_id == "big-pickle" else "free-tier"
+        prio = 60 if spec.tier == "A" else 40
     return RegisteredModel(
         id=f"{spec.id}:{raw_id}",
         provider=spec.name,
         gateway=spec.id,
         model_id=raw_id,
         display_name=display,
-        access_type="stealth" if "stealth/" in raw_id or raw_id == "big-pickle" else "free-tier",
+        access_type=acc_type,
         authentication=auth_mode,
         trust_tier=classify_trust_tier(spec, raw_id),
         capabilities=_infer_capabilities(raw_id),
         context_window=int(ctx) if isinstance(ctx, int) else None,
         pricing={"input": 0.0, "output": 0.0},
         status=ModelLifecycle.DISCOVERED,
-        priority=60 if spec.tier == "A" else 40,
+        priority=prio,
         discovery_source=f"{spec.id}:catalog",
     )
 
@@ -90,6 +98,10 @@ class ModelDiscoveryEngine:
         self._registry = registry
 
     async def fetch_gateway(self, client: httpx.AsyncClient, spec: GatewaySpec) -> list[RegisteredModel]:
+        privacy = self._settings.build_work_privacy_config()
+        spec_stealth = spec.default_trust_tier == ModelTrustTier.UNTRUSTED_STEALTH
+        if not is_gateway_allowed(privacy, spec.id, is_stealth=spec_stealth):
+            return []
         key = resolve_gateway_key(spec, self._settings)
         base_url = resolve_gateway_url(spec, self._settings)
         if not base_url or (not key and not spec.allows_anonymous_catalog):
@@ -107,7 +119,17 @@ class ModelDiscoveryEngine:
                 return []
             payload = resp.json()
             raw_items = payload.get("models", []) if spec.id == "gemini" else payload.get("data", [])
-            return [_extract_model(spec, item) for item in raw_items if _is_free_entry(spec.id, item)]
+            models = [_extract_model(spec, item) for item in raw_items if _is_free_entry(spec.id, item)]
+            return [
+                m
+                for m in models
+                if is_gateway_allowed(
+                    privacy,
+                    spec.id,
+                    m.model_id,
+                    is_stealth=(m.trust_tier == ModelTrustTier.UNTRUSTED_STEALTH),
+                )
+            ]
         except Exception as exc:
             logger.debug("Discovery skipped %s: %s", spec.id, exc)
             return []

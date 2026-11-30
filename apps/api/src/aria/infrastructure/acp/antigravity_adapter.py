@@ -1,4 +1,4 @@
-"""Official Antigravity CLI (`agy acp`) adapter with Pro/Plus Tier-Weighted Round-Robin."""
+"""Official Antigravity CLI (`agy acp`) adapter in Policy-Safe Single-Active Account Mode."""
 
 import asyncio
 import uuid
@@ -8,7 +8,12 @@ from pathlib import Path
 
 from acp.schema import McpServerStdio
 
-from aria.domain.acp_profiles import ACPProfile, classify_acp_error, select_next_acp_profile
+from aria.domain.acp_profiles import (
+    ACPProfile,
+    classify_acp_error,
+    pick_primary_active_profile,
+    select_active_acp_profile,
+)
 from aria.domain.entities import AgentCapabilities, AgentRole, AgentTaskResult
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ACPProfileRepoPort, ApprovalCallback, MCPPort
@@ -20,7 +25,7 @@ resolve_agy_binary = resolve_agy_binary
 
 
 class AntigravityACPAdapter:
-    """Implements AgentGatewayPort using `agy acp` across Pro -> Plus round-robin profiles."""
+    """Implements AgentGatewayPort using `agy acp` with strictly 1 active Google account at a time."""
 
     def __init__(
         self,
@@ -78,11 +83,25 @@ class AntigravityACPAdapter:
             if s.get("enabled", True)
         ]
 
-    async def _next_profile(self, tried_ids: set[str]) -> ACPProfile | None:
+    async def _resolve_single_active(self) -> tuple[ACPProfile | None, str | None]:
         if self._profiles is None:
-            return None
+            return None, "No ACP profile repository configured."
         all_profiles = await self._profiles.list_profiles()
-        return select_next_acp_profile(all_profiles, datetime.now(UTC), exclude_ids=tried_ids)
+        now = datetime.now(UTC)
+        active = select_active_acp_profile(all_profiles, now)
+        if active is not None:
+            return active, None
+        selected = pick_primary_active_profile(all_profiles)
+        if selected is None:
+            return None, (
+                "No active Antigravity account selected (all profiles paused). "
+                "Select one in the top bar or Fleet UI, or use $0 Native Engine."
+            )
+        return None, (
+            f"Active Antigravity profile '{selected.label}' is {selected.status.value} "
+            f"({selected.last_error or 'cooldown/auth'}). "
+            "Switch accounts manually in the top bar or Fleet UI."
+        )
 
     async def run_task(
         self,
@@ -123,63 +142,74 @@ class AntigravityACPAdapter:
                 pool=self._pool,
             )
 
-        tried_ids: set[str] = set()
-        errors: list[str] = []
-        while not cancel_ev.is_set():
-            profile = await self._next_profile(tried_ids)
-            if profile is None:
-                break
-            tried_ids.add(profile.id)
-            await on_event(
-                DomainEvent(
-                    mission_id=mission_id,
-                    kind=EventKind.THOUGHT_DELTA,
-                    agent_role=role.value,
-                    payload={
-                        "text": f"[ACP Pool] Using profile '{profile.label}' ({profile.tier.value})...\n"
-                    },
-                )
-            )
-            res = await run_acp_stdio_attempt(
-                exe=exe,
-                app_data_dir=profile.app_data_dir,
-                cwd=cwd,
-                mcp_servers=mcp_servers,
-                prompt=prompt,
+        active, blocked_reason = await self._resolve_single_active()
+        if active is None:
+            return AgentTaskResult(
+                agent_id="antigravity-acp",
                 role=role,
-                on_event=on_event,
-                on_permission=on_permission,
-                mission_id=mission_id,
-                cancel_ev=cancel_ev,
-                timeout_s=self._settings.acp_task_timeout_s,
-                pool=self._pool,
+                content="",
+                success=False,
+                error=blocked_reason or "No active Antigravity account available.",
             )
-            if res.success:
-                await self._profiles.record_usage(profile.id)
-                return res
-            err_msg = res.error or "Unknown ACP failure"
-            if err_msg == "Cancelled by user":
-                return res
-            decision = classify_acp_error(
-                err_msg,
-                rate_limit_s=self._settings.acp_rate_limit_cooldown_s,
-                quota_s=self._settings.acp_quota_cooldown_s,
-            )
-            await self._profiles.record_failure(
-                profile.id, decision.next_status, decision.cooldown_seconds, err_msg
-            )
-            errors.append(f"{profile.id}({decision.category}): {err_msg}")
-            if res.files_modified:
-                return res
 
-        return AgentTaskResult(
-            agent_id="antigravity-acp",
-            role=role,
-            content="",
-            success=False,
-            error="All Antigravity ACP profiles exhausted or unavailable: "
-            + ("; ".join(errors) or "none active"),
+        await on_event(
+            DomainEvent(
+                mission_id=mission_id,
+                kind=EventKind.THOUGHT_DELTA,
+                agent_role=role.value,
+                payload={
+                    "text": (
+                        f"[Antigravity Account] Using active profile '{active.label}' "
+                        f"({active.tier.value})...\n"
+                    )
+                },
+            )
         )
+        res = await run_acp_stdio_attempt(
+            exe=exe,
+            app_data_dir=active.app_data_dir,
+            cwd=cwd,
+            mcp_servers=mcp_servers,
+            prompt=prompt,
+            role=role,
+            on_event=on_event,
+            on_permission=on_permission,
+            mission_id=mission_id,
+            cancel_ev=cancel_ev,
+            timeout_s=self._settings.acp_task_timeout_s,
+            pool=self._pool,
+        )
+        if res.success:
+            await self._profiles.record_usage(active.id)
+            return res
+
+        err_msg = res.error or "Unknown ACP failure"
+        if err_msg == "Cancelled by user":
+            return res
+
+        decision = classify_acp_error(
+            err_msg,
+            rate_limit_s=self._settings.acp_rate_limit_cooldown_s,
+            quota_s=self._settings.acp_quota_cooldown_s,
+        )
+        await self._profiles.record_failure(
+            active.id, decision.next_status, decision.cooldown_seconds, err_msg
+        )
+        await on_event(
+            DomainEvent(
+                mission_id=mission_id,
+                kind=EventKind.THOUGHT_DELTA,
+                agent_role=role.value,
+                payload={
+                    "text": (
+                        f"[Antigravity Account] '{active.label}' hit {decision.category}. "
+                        "Auto-switching Google accounts is disabled (policy-safe mode). "
+                        "Switch account manually in the top bar or Fleet UI if quota is low.\n"
+                    )
+                },
+            )
+        )
+        return res
 
     async def cancel(self, session_id: str) -> None:
         if ev := self._cancel_flags.get(session_id):
@@ -188,6 +218,9 @@ class AntigravityACPAdapter:
     async def close_session(self, session_id: str) -> None:
         self._sessions.pop(session_id, None)
         self._cancel_flags.pop(session_id, None)
+
+    async def close_warm_sessions(self) -> None:
+        await self._pool.close_all()
 
     async def shutdown(self) -> None:
         await self._pool.close_all()

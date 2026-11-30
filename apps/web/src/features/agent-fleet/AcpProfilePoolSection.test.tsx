@@ -14,12 +14,16 @@ const SAMPLE_PROFILES: AcpProfileItem[] = [
     priority: 80,
     enabled: true,
     status: "cooldown",
-    requests_count: 14,
+    requests_count: 32,
     consecutive_failures: 1,
-    cooldown_until: "2026-11-29T16:00:00Z",
+    cooldown_until: "2026-11-30T16:00:00Z",
     last_used_at: null,
     last_error: "429 rate limit",
     login_command: "agy acp --app-data-dir=antigravity-pro-1 --login",
+    quota_health: "low",
+    soft_quota_limit: 40,
+    usage_ratio: 0.8,
+    quota_warning: "Usage 32/40 — quota may be getting low",
   },
   {
     id: "plus-1",
@@ -27,7 +31,7 @@ const SAMPLE_PROFILES: AcpProfileItem[] = [
     tier: "plus",
     app_data_dir: "antigravity-plus-1",
     priority: 50,
-    enabled: true,
+    enabled: false,
     status: "active",
     requests_count: 3,
     consecutive_failures: 0,
@@ -35,6 +39,10 @@ const SAMPLE_PROFILES: AcpProfileItem[] = [
     last_used_at: null,
     last_error: null,
     login_command: "agy acp --app-data-dir=antigravity-plus-1 --login",
+    quota_health: "healthy",
+    soft_quota_limit: 20,
+    usage_ratio: 0.15,
+    quota_warning: null,
   },
 ];
 
@@ -57,10 +65,13 @@ describe("AcpProfilePoolSection", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders Pro/Plus profiles, resets cooldown, and adds a new profile", async () => {
+  it("switches active account, resets usage/health, and adds a new profile", async () => {
+    const activateSpy = vi
+      .spyOn(ariaApi, "activateAcpProfile")
+      .mockResolvedValue({ ...SAMPLE_PROFILES[1]!, enabled: true });
     const resetSpy = vi
       .spyOn(ariaApi, "resetAcpProfile")
-      .mockResolvedValue({ ...SAMPLE_PROFILES[0]!, status: "active" });
+      .mockResolvedValue({ ...SAMPLE_PROFILES[0]!, status: "active", requests_count: 0 });
     const upsertSpy = vi.spyOn(ariaApi, "upsertAcpProfile").mockResolvedValue({
       ...SAMPLE_PROFILES[0]!,
       id: "pro-2",
@@ -72,6 +83,12 @@ describe("AcpProfilePoolSection", () => {
     renderPool();
     expect(await screen.findByText("Pro Account 1")).toBeTruthy();
     expect(screen.getByText("Plus Account 1")).toBeTruthy();
+    expect(screen.getByText("QUOTA LOW")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Switch Active/i }));
+    await waitFor(() => {
+      expect(activateSpy).toHaveBeenCalledWith("plus-1");
+    });
 
     const resetBtns = screen.getAllByRole("button", { name: /Reset/i });
     fireEvent.click(resetBtns[0]!);

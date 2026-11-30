@@ -1,12 +1,35 @@
-"""SQLAlchemy ORM models backed by PostgreSQL + pgvector + JSONB."""
+"""Cross-dialect SQLAlchemy ORM models (PostgreSQL pgvector/JSONB + Embedded SQLite JSON)."""
 
 from datetime import UTC, datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Ensures datetimes stay timezone-aware (UTC) on both PostgreSQL and SQLite."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+JSONCol = JSON().with_variant(JSONB(), "postgresql")
+VectorCol = JSON().with_variant(Vector(384), "postgresql")
 
 
 class Base(DeclarativeBase):
@@ -21,7 +44,7 @@ class WorkspaceModel(Base):
     path: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     default_branch: Mapped[str] = mapped_column(String(64), default="main")
     stack: Mapped[str] = mapped_column(String(64), default="auto")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
 
 class ConversationModel(Base):
@@ -33,8 +56,8 @@ class ConversationModel(Base):
     worktree_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     worktree_branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
     acp_session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
 
 class ConversationMessageModel(Base):
@@ -47,8 +70,8 @@ class ConversationMessageModel(Base):
     mission_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     role: Mapped[str] = mapped_column(String(32), nullable=False)
     content: Mapped[str] = mapped_column(Text, default="")
-    msg_meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    msg_meta: Mapped[dict[str, Any]] = mapped_column(JSONCol, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
 
 class MissionModel(Base):
@@ -60,14 +83,14 @@ class MissionModel(Base):
     objective: Mapped[str] = mapped_column(Text, nullable=False)
     mode: Mapped[str] = mapped_column(String(24), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    plan_steps: Mapped[list[str]] = mapped_column(JSONB, default=list)
-    active_roles: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    plan_steps: Mapped[list[str]] = mapped_column(JSONCol, default=list)
+    active_roles: Mapped[list[str]] = mapped_column(JSONCol, default=list)
     worktree_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     worktree_branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
     final_output: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
 
 class MissionEventModel(Base):
@@ -79,8 +102,8 @@ class MissionEventModel(Base):
     )
     kind: Mapped[str] = mapped_column(String(48), nullable=False)
     agent_role: Mapped[str | None] = mapped_column(String(48), nullable=True)
-    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONCol, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
 
 class ApprovalModel(Base):
@@ -92,11 +115,11 @@ class ApprovalModel(Base):
     )
     action_type: Mapped[str] = mapped_column(String(64), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
-    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONCol, default=dict)
     risk_level: Mapped[str] = mapped_column(String(24), default="high")
     status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
     decision_note: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
 
 class MemoryEntryModel(Base):
@@ -106,10 +129,10 @@ class MemoryEntryModel(Base):
     workspace_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(240), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    tags: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    tags: Mapped[list[str]] = mapped_column(JSONCol, default=list)
     verified: Mapped[bool] = mapped_column(Boolean, default=True)
-    embedding: Mapped[Any] = mapped_column(Vector(384), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    embedding: Mapped[Any] = mapped_column(VectorCol, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
     __table_args__ = (
         Index(
@@ -129,8 +152,8 @@ class OtelSpanModel(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="ok")
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    attributes: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSONCol, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
 
 class ModelRegistryModel(Base):
@@ -145,22 +168,22 @@ class ModelRegistryModel(Base):
     access_type: Mapped[str] = mapped_column(String(32), default="free-tier")
     authentication: Mapped[str] = mapped_column(String(32), default="api-key")
     trust_tier: Mapped[str] = mapped_column(String(32), default="trusted", index=True)
-    capabilities: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    capabilities: Mapped[list[str]] = mapped_column(JSONCol, default=list)
     context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    quota: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
-    pricing: Mapped[dict[str, float]] = mapped_column(JSONB, default=dict)
+    quota: Mapped[dict[str, Any]] = mapped_column(JSONCol, default=dict)
+    pricing: Mapped[dict[str, float]] = mapped_column(JSONCol, default=dict)
     status: Mapped[str] = mapped_column(String(24), default="unverified", index=True)
     health_score: Mapped[float] = mapped_column(Float, default=100.0)
     benchmark_score: Mapped[float] = mapped_column(Float, default=0.0)
-    category_scores: Mapped[dict[str, float]] = mapped_column(JSONB, default=dict)
+    category_scores: Mapped[dict[str, float]] = mapped_column(JSONCol, default=dict)
     priority: Mapped[int] = mapped_column(Integer, default=50)
     discovery_source: Mapped[str] = mapped_column(String(160), default="")
-    last_verified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_verified: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
     avg_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
-    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    cooldown_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))
 
 
 class ACPProfileModel(Base):
@@ -175,7 +198,7 @@ class ACPProfileModel(Base):
     status: Mapped[str] = mapped_column(String(32), default="active", index=True)
     requests_count: Mapped[int] = mapped_column(Integer, default=0)
     consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
-    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cooldown_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=lambda: datetime.now(UTC))

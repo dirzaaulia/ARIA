@@ -2,6 +2,7 @@
 
 import { Image as ImageIcon, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { getApiToken, isLocalDirectMode, resolveApiUrl } from "@/shared/api/client";
 
 export interface ArtifactItem {
   filename: string;
@@ -29,8 +30,13 @@ export function ArtifactGallery({
 
   if (!conversationId || artifacts.length === 0) return null;
 
-  const urlFor = (filename: string) =>
-    `/api/conversations/${encodeURIComponent(conversationId)}/artifacts/${encodeURIComponent(filename)}`;
+  const urlFor = (filename: string) => {
+    const base = resolveApiUrl(
+      `/api/conversations/${encodeURIComponent(conversationId)}/artifacts/${encodeURIComponent(filename)}`
+    );
+    const tok = getApiToken();
+    return isLocalDirectMode() && tok ? `${base}?token=${encodeURIComponent(tok)}` : base;
+  };
 
   return (
     <div className="mt-2 pt-2 border-t border-zinc-800/70 space-y-1.5">

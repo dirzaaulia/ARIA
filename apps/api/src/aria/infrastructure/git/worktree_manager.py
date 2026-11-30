@@ -19,8 +19,13 @@ def _run_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 class GitWorktreeManager:
     """Implements WorkspacePort using Git worktrees inside <repo>/.aria-worktrees/<mission_id>."""
 
-    def __init__(self, folder_name: str = ".aria-worktrees") -> None:
+    def __init__(
+        self,
+        folder_name: str = ".aria-worktrees",
+        protected_branches: frozenset[str] = frozenset(),
+    ) -> None:
         self._folder_name = folder_name
+        self._protected_branches = frozenset(b.strip().lower() for b in protected_branches if b.strip())
 
     def is_git_repo(self, repo_root: Path) -> bool:
         return (repo_root / ".git").exists()
@@ -40,7 +45,6 @@ class GitWorktreeManager:
         base_res = _run_git(resolved, "rev-parse", "HEAD")
         base_commit = base_res.stdout.strip() or "HEAD"
         if base_res.returncode != 0:
-            # Repo has git initialized but zero commits yet; work safely in-place
             return WorktreeSession(
                 mission_id=mission_id,
                 workspace_id=workspace_id,
@@ -52,7 +56,7 @@ class GitWorktreeManager:
 
         wt_root = resolved / self._folder_name
         wt_root.mkdir(parents=True, exist_ok=True)
-        self._ensure_gitignored(resolved)
+        self._ensure_local_exclude(resolved)
 
         wt_path = wt_root / mission_id
         branch = f"aria/{mission_id}"
@@ -78,6 +82,7 @@ class GitWorktreeManager:
         wt_path = resolved / self._folder_name / key_id
         branch = f"aria/{key_id}"
         if wt_path.exists() and (wt_path / ".git").exists():
+            self._ensure_local_exclude(resolved)
             return WorktreeSession(
                 mission_id=key_id,
                 workspace_id=workspace_id,
@@ -88,14 +93,26 @@ class GitWorktreeManager:
             )
         return self.create_worktree(key_id, workspace_id, resolved)
 
-    def _ensure_gitignored(self, repo_root: Path) -> None:
-        gi = repo_root / ".gitignore"
-        entry = f"{self._folder_name}/"
-        if gi.exists():
-            content = gi.read_text(encoding="utf-8", errors="ignore")
-            if entry in content:
-                return
-            gi.write_text(content.rstrip() + f"\n{entry}\n", encoding="utf-8")
+    def _resolve_git_common_dir(self, repo_root: Path) -> Path:
+        res = _run_git(repo_root, "rev-parse", "--git-common-dir")
+        raw = res.stdout.strip()
+        if res.returncode == 0 and raw:
+            p = Path(raw)
+            return p if p.is_absolute() else (repo_root / p).resolve()
+        return repo_root / ".git"
+
+    def _ensure_local_exclude(self, repo_root: Path) -> None:
+        """Writes local exclude rules to .git/info/exclude so tracked .gitignore is never modified."""
+        git_common = self._resolve_git_common_dir(repo_root)
+        info_dir = git_common / "info"
+        info_dir.mkdir(parents=True, exist_ok=True)
+        exclude_file = info_dir / "exclude"
+        existing = exclude_file.read_text(encoding="utf-8", errors="ignore") if exclude_file.is_file() else ""
+        existing_lines = {ln.strip() for ln in existing.splitlines()}
+        missing = [e for e in (f"{self._folder_name}/", ".aria-artifacts/") if e not in existing_lines]
+        if missing:
+            prefix = f"{existing.rstrip()}\n" if existing.strip() else ""
+            exclude_file.write_text(prefix + "\n".join(missing) + "\n", encoding="utf-8")
 
     def list_changed_files(self, worktree_path: Path) -> list[WorktreeChangedFile]:
         if not worktree_path.exists() or not (worktree_path / ".git").exists():
@@ -128,9 +145,23 @@ class GitWorktreeManager:
     def merge_worktree(self, session: WorktreeSession, commit_message: str) -> dict[str, Any]:
         if session.worktree_path == session.repo_root:
             return {"merged": True, "note": "In-place repository without base commits"}
+        if self._protected_branches:
+            br_res = _run_git(session.repo_root, "rev-parse", "--abbrev-ref", "HEAD")
+            cur_branch = br_res.stdout.strip()
+            if br_res.returncode == 0 and cur_branch.lower() in self._protected_branches:
+                return {
+                    "merged": False,
+                    "error": (
+                        f"Blocked auto-merge into protected branch '{cur_branch}' (Work Privacy Mode). "
+                        f"Switch to a feature branch first, or merge '{session.branch_name}' manually."
+                    ),
+                }
+
+        self._ensure_local_exclude(session.repo_root)
         wt = session.worktree_path
         _run_git(wt, "add", "-A")
-        st = _run_git(wt, "status", "--porcelain")
+        _run_git(wt, "reset", "-q", "HEAD", "--", ".aria-artifacts")
+        st = _run_git(wt, "diff", "--cached", "--name-only")
         if not st.stdout.strip():
             self.discard_worktree(session)
             return {"merged": False, "note": "No changes in worktree to merge"}
