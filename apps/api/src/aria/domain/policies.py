@@ -4,6 +4,7 @@ import re
 from pathlib import PurePath
 
 from aria.domain.android_policy import evaluate_android_command
+from aria.domain.dlp import is_blocked_host_dir, is_sensitive_file_path
 from aria.domain.entities import ExecutionMode
 from aria.domain.entities import SafetyDecision as SafetyDecision
 
@@ -22,6 +23,10 @@ _APPROVAL_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\b(pip|uv|npm|pnpm|yarn)\s+(install|add|remove|uninstall)\b", "Modifying project dependencies"),
     (r"\badb\s+(uninstall|shell\s+rm)\b", "Modifying connected Android device state"),
     (r"\b(Set-Content|Out-File|Add-Content|Invoke-Expression|iex)\b", "Executing mutating shell operation"),
+    (
+        r"\b(curl|wget|nc|ncat|scp|rsync|ssh|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b",
+        "Network transfer or remote shell operation",
+    ),
     (
         r"(?:^|\s|/)\.env(?:\.|\b)|secret\s+config|print\s+tokens?",
         "Accessing or modifying .env / secret configuration",
@@ -100,12 +105,30 @@ def _unwrap_shell(cmd: str) -> str:
     return text
 
 
-def _is_segment_read_only(segment: str) -> bool:
+def _has_unsafe_read_arg(tokens: list[str], workspace_root: str | None) -> bool:
+    for raw_tok in tokens[1:]:
+        tok = raw_tok.strip("\"'`")
+        if not tok or tok.startswith("-"):
+            continue
+        norm = tok.replace("\\", "/")
+        if norm.startswith("~") or ".." in PurePath(norm).parts:
+            return True
+        if is_sensitive_file_path(tok) or is_blocked_host_dir(tok):
+            return True
+        is_abs = norm.startswith("/") or (len(norm) >= 2 and norm[1] == ":")
+        if is_abs and not _is_within_workspace(tok, workspace_root):
+            return True
+    return False
+
+
+def _is_segment_read_only(segment: str, workspace_root: str | None = None) -> bool:
     if re.search(r"(?:^|\s)>{1,2}(?:\s|$|\S)", segment):
         return False
     tokens = segment.strip().split()
     if not tokens:
         return True
+    if _has_unsafe_read_arg(tokens, workspace_root):
+        return False
     head = PurePath(tokens[0]).name.lower().removesuffix(".exe")
     if head == "git":
         if len(tokens) < 2:
@@ -169,7 +192,7 @@ class SafetyPolicyEngine:
                 return cmd_decision
             segments = _split_segments(_unwrap_shell(command))
             if segments and all(
-                _is_segment_read_only(seg)
+                _is_segment_read_only(seg, workspace_root)
                 or ((ad := evaluate_android_command(seg)) is not None and not ad.requires_approval)
                 for seg in segments
             ):

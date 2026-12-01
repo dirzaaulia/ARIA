@@ -10,6 +10,7 @@ from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from aria.domain.dlp import redact_payload
 from aria.infrastructure.persistence.models import OtelSpanModel
 
 _provider = TracerProvider()
@@ -35,16 +36,17 @@ class OTelPostgresRecorder:
         duration_ms: float,
         status: str = "ok",
     ) -> None:
+        clean_attrs = redact_payload(attributes)
         with _otel_tracer.start_as_current_span(name) as span:
             span.set_attribute("aria.mission_id", mission_id)
-            for k, v in attributes.items():
+            for k, v in clean_attrs.items():
                 if isinstance(v, (str, bool, int, float)):
                     span.set_attribute(f"aria.{k}", v)
             if status != "ok":
                 span.set_status(Status(StatusCode.ERROR, status))
             ctx = span.get_span_context()
             enriched = {
-                **attributes,
+                **clean_attrs,
                 "_otel": {
                     "trace_id": format(ctx.trace_id, "032x"),
                     "span_id": format(ctx.span_id, "016x"),

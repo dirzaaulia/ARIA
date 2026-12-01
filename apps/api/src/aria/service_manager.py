@@ -54,8 +54,14 @@ def _macos_plist_bytes(args: list[str], home: Path) -> bytes:
 
 
 def _win_cmd_text(args: list[str]) -> str:
-    quoted = " ".join(f'"{a}"' if " " in a else a for a in args)
-    return f"@echo off\r\nstart \"A.R.I.A. Local Runner\" /min {quoted}\r\n"
+    exe = args[0].replace("'", "''")
+    ps_args = ", ".join(f"'{a.replace(chr(39), chr(39)*2)}'" for a in args[1:])
+    arg_part = f" -ArgumentList @({ps_args})" if ps_args else ""
+    return (
+        "@echo off\r\n"
+        f"powershell -NoProfile -WindowStyle Hidden -Command "
+        f"\"Start-Process -FilePath '{exe}'{arg_part} -WindowStyle Hidden\"\r\n"
+    )
 
 
 def _linux_unit_text(args: list[str]) -> str:
@@ -70,6 +76,7 @@ def _linux_unit_text(args: list[str]) -> str:
 def install_background_service(
     *,
     work_mode: bool = True,
+    strict_offline: bool = False,
     port: int = 8765,
     web_url: str = "https://aria.dirzaaulia.com",
     platform: str | None = None,
@@ -82,7 +89,7 @@ def install_background_service(
     target = service_file_path(platform=plat, home=root)
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    mode_flag = "--work" if work_mode else "--personal"
+    mode_flag = "--strict-offline" if strict_offline else ("--work" if work_mode else "--personal")
     args = [*_resolve_aria_cmd(), "start", mode_flag, "--port", str(port), "--web-url", web_url]
 
     if plat == "darwin":

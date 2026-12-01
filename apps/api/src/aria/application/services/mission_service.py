@@ -10,6 +10,8 @@ from typing import Any
 from aria.application.orchestration.langgraph_engine import LangGraphOrchestrator
 from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.application.services.mission_helpers import (
+    emit_approval_required,
+    emit_mission_completed,
     initial_mission_state,
     mission_worktree_session,
     persist_fallback_reply,
@@ -57,6 +59,7 @@ class MissionService:
         self._convs = convs
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._permission_futures: dict[str, asyncio.Future[bool]] = {}
+        self._permission_missions: dict[str, str] = {}
         self._completion_hooks: dict[str, Callable[[Mission, dict[str, Any]], Awaitable[None]]] = {}
 
     async def wait_for_tool_permission(self, req: ApprovalRequest) -> bool:
@@ -64,13 +67,8 @@ class MissionService:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[bool] = loop.create_future()
         self._permission_futures[req.id] = fut
-        await self._bus.publish(
-            DomainEvent(
-                mission_id=req.mission_id,
-                kind=EventKind.APPROVAL_REQUIRED,
-                payload={"approval_id": req.id, "title": req.title, "details": req.details},
-            )
-        )
+        self._permission_missions[req.id] = req.mission_id
+        await emit_approval_required(self._bus, req)
         try:
             return await asyncio.wait_for(fut, timeout=300.0)
         except TimeoutError:
@@ -78,6 +76,7 @@ class MissionService:
             return False
         finally:
             self._permission_futures.pop(req.id, None)
+            self._permission_missions.pop(req.id, None)
 
     async def dispatch_mission(
         self,
@@ -168,17 +167,7 @@ class MissionService:
             await hook(mission, out)
         elif mission.conversation_id and self._convs is not None:
             await persist_fallback_reply(self._convs, mission, out)
-        await self._bus.publish(
-            DomainEvent(
-                mission_id=mission.id,
-                kind=EventKind.MISSION_COMPLETED,
-                payload={
-                    "output": mission.final_output,
-                    "quality_passed": out.get("quality_passed", True),
-                    "quality_summary": out.get("quality_summary", ""),
-                },
-            )
-        )
+        await emit_mission_completed(self._bus, mission, out)
 
     async def resolve_approval(
         self, approval_id: str, approved: bool, note: str = ""
@@ -221,18 +210,18 @@ class MissionService:
         mission = await self._repo.get_mission(mission_id)
         if mission is None:
             return None
+        for aid, mid in list(self._permission_missions.items()):
+            if mid == mission_id and (fut := self._permission_futures.get(aid)) and not fut.done():
+                fut.set_result(False)
+        await self._orchestrator.cancel_mission_agent(mission_id)
         if task := self._tasks.get(mission_id):
             task.cancel()
-        for aid, fut in list(self._permission_futures.items()):
-            if mission_id in aid and not fut.done():
-                fut.set_result(False)
         mission.status, mission.error = MissionStatus.CANCELLED, "Cancelled by user"
         await self._repo.update_mission(mission)
         self._completion_hooks.pop(mission_id, None)
         await self._bus.publish(
             DomainEvent(
-                mission_id=mission_id,
-                kind=EventKind.MISSION_FAILED,
+                mission_id=mission_id, kind=EventKind.MISSION_FAILED,
                 payload={"cancelled": True, "error": "Cancelled by user"},
             )
         )

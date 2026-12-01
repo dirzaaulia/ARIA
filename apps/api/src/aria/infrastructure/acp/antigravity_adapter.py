@@ -17,6 +17,7 @@ from aria.domain.acp_profiles import (
 from aria.domain.entities import AgentCapabilities, AgentRole, AgentTaskResult
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ACPProfileRepoPort, ApprovalCallback, MCPPort
+from aria.domain.work_privacy import is_acp_allowed
 from aria.infrastructure.acp.acp_pool import WarmACPSessionPool
 from aria.infrastructure.acp.acp_runner import resolve_agy_binary, run_acp_stdio_attempt
 from aria.infrastructure.config.settings import Settings
@@ -43,6 +44,16 @@ class AntigravityACPAdapter:
         self._cancel_flags: dict[str, asyncio.Event] = {}
 
     async def discover(self) -> AgentCapabilities:
+        privacy = self._settings.build_work_privacy_config()
+        if not is_acp_allowed(privacy):
+            return AgentCapabilities(
+                agent_id="antigravity-acp",
+                display_name="Antigravity CLI (agy acp)",
+                protocol="ACP/1.0",
+                roles=(),
+                available=False,
+                notes="Disabled by Work Privacy Strict Offline Mode (Ollama / Corporate only)",
+            )
         exe = resolve_agy_binary(self._settings.agy_binary)
         warm = self._pool.warm_count()
         base_note = f"Binary: {exe}" if exe else "Install agy CLI to enable"
@@ -112,6 +123,15 @@ class AntigravityACPAdapter:
         on_permission: ApprovalCallback,
         mission_id: str,
     ) -> AgentTaskResult:
+        privacy = self._settings.build_work_privacy_config()
+        if not is_acp_allowed(privacy):
+            return AgentTaskResult(
+                agent_id="antigravity-acp",
+                role=role,
+                content="",
+                success=False,
+                error="ACP disabled in strict offline Work Privacy Mode (Ollama / Corporate only).",
+            )
         exe = resolve_agy_binary(self._settings.agy_binary)
         cwd = self._sessions.get(session_id, Path.cwd())
         if exe is None:

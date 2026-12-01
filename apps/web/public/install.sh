@@ -7,6 +7,7 @@ MODE_FLAG="--work"
 for arg in "$@"; do
   case "$arg" in
     --personal) MODE_FLAG="--personal" ;;
+    --strict-offline) MODE_FLAG="--strict-offline" ;;
     --work) MODE_FLAG="--work" ;;
   esac
 done
@@ -40,7 +41,7 @@ TOKEN=""
 if [ -f "$HOME/.aria/local.env" ]; then
   TOKEN="$(grep -E '^ARIA_API_TOKEN=' "$HOME/.aria/local.env" | head -n1 | cut -d= -f2- | tr -d '\"'\''\r')"
 fi
-PAIR_URL="${WEB_URL%/}/?local=http://127.0.0.1:${PORT}"
+PAIR_URL="${WEB_URL%/}/#local=http://127.0.0.1:${PORT}"
 if [ -n "$TOKEN" ]; then
   PAIR_URL="${PAIR_URL}&token=${TOKEN}"
 fi

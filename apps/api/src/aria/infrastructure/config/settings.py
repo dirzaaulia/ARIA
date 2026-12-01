@@ -42,8 +42,11 @@ class Settings(BaseSettings):
 
     # Corporate Work Privacy Mode & local/whitelisted endpoints
     work_privacy_mode: bool = False
+    work_strict_local_only: bool = False
     allowed_providers: str = "ollama,corporate,groq,sambanova,cloudflare"
     allowed_models: str = ""
+    allowed_mcp_servers: str = ""
+    allowed_workspace_roots: str = ""
     protected_git_branches: str = "main,master,develop"
     allow_cloud_voice_in_work_mode: bool = False
     ollama_base_url: str = ""
@@ -99,11 +102,20 @@ class Settings(BaseSettings):
     def build_work_privacy_config(self) -> WorkPrivacyConfig:
         return WorkPrivacyConfig(
             enabled=self.work_privacy_mode,
+            strict_local_only=self.work_strict_local_only,
             allowed_providers=parse_csv_set(self.allowed_providers),
             allowed_models=parse_csv_set(self.allowed_models),
+            allowed_mcp_servers=parse_csv_set(self.allowed_mcp_servers),
             protected_branches=parse_csv_set(self.protected_git_branches),
             allow_cloud_voice=self.allow_cloud_voice_in_work_mode,
         )
+
+    def parse_allowed_workspace_roots(self) -> tuple[Path, ...]:
+        roots: list[Path] = []
+        for part in self.allowed_workspace_roots.split(","):
+            if part.strip():
+                roots.append(Path(part.strip()).expanduser().resolve())
+        return tuple(roots)
 
 
 class ProviderKeys(BaseSettings):

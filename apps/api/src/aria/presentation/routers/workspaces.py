@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from aria.infrastructure.git import workspace_fs
+from aria.infrastructure.git.workspace_guard import validate_host_path
 from aria.presentation.container import AppContainer
 from aria.presentation.schemas import (
     CloneWorkspaceRequest,
@@ -52,14 +53,21 @@ async def list_workspaces(request: Request) -> list[dict[str, Any]]:
 
 
 @router.get("/browse")
-async def browse_host_folders(path: str | None = None) -> dict[str, Any]:
-    return await asyncio.to_thread(workspace_fs.browse_directories, path)
+async def browse_host_folders(request: Request, path: str | None = None) -> dict[str, Any]:
+    roots = _container(request).settings.parse_allowed_workspace_roots()
+    try:
+        return await asyncio.to_thread(workspace_fs.browse_directories, path, roots)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 @router.post("")
 async def register_workspace(body: RegisterWorkspaceRequest, request: Request) -> dict[str, Any]:
     c = _container(request)
-    p = Path(body.path).expanduser().resolve()
+    try:
+        p = validate_host_path(Path(body.path), c.settings.parse_allowed_workspace_roots())
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     if not p.exists():
         raise HTTPException(status_code=400, detail=f"Path does not exist: {p}")
     ws_id = _slugify_ws_id(body.id or body.name)
@@ -77,6 +85,7 @@ async def clone_workspace(body: CloneWorkspaceRequest, request: Request) -> dict
             body.folder_name,
             body.username,
             body.token,
+            allowed_roots=c.settings.parse_allowed_workspace_roots(),
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc

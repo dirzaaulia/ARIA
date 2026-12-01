@@ -81,7 +81,7 @@ async def verify_api_token(request: HTTPConnection) -> None:
     headers = dict(request.headers)
     client_host = request.client.host if request.client else None
 
-    if session_auth_store.validate_session(request.cookies.get(SESSION_COOKIE_NAME, "")):
+    if await session_auth_store.validate_session_async(request.cookies.get(SESSION_COOKIE_NAME, "")):
         return
     if _matches_trusted_identity(settings, client_host, headers):
         return
@@ -113,7 +113,7 @@ async def verify_ws_token(websocket: WebSocket) -> bool:
     headers = dict(websocket.headers)
     client_host = websocket.client.host if websocket.client else None
 
-    if session_auth_store.validate_session(websocket.cookies.get(SESSION_COOKIE_NAME, "")):
+    if await session_auth_store.validate_session_async(websocket.cookies.get(SESSION_COOKIE_NAME, "")):
         return True
     if _matches_trusted_identity(settings, client_host, headers):
         return True

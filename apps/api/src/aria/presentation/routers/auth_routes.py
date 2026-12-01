@@ -35,7 +35,7 @@ async def create_session(
             detail="Invalid magic code or API token",
         )
 
-    sid = session_auth_store.create_session()
+    sid = await session_auth_store.create_session_async()
     is_https = (
         request.url.scheme == "https"
         or request.headers.get("x-forwarded-proto", "").lower() == "https"
@@ -55,6 +55,6 @@ async def create_session(
 @router.delete("/session")
 async def delete_session(request: Request, response: Response) -> dict[str, bool]:
     if sid := request.cookies.get(SESSION_COOKIE_NAME):
-        session_auth_store.revoke_session(sid)
+        await session_auth_store.revoke_session_async(sid)
     response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
     return {"authenticated": False}

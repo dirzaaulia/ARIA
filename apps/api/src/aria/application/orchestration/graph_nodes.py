@@ -92,6 +92,14 @@ def build_verified_lesson(state: MissionGraphState, verdict_summary: str) -> str
     )
 
 
+async def cancel_active_session(
+    active_sessions: dict[str, tuple[AgentGatewayPort, str]], mission_id: str
+) -> None:
+    if entry := active_sessions.get(mission_id):
+        gw, sid = entry
+        await gw.cancel(sid)
+
+
 async def _run_gateway(
     gw: AgentGatewayPort,
     state: MissionGraphState,
@@ -99,6 +107,7 @@ async def _run_gateway(
     role: AgentRole,
     publish: Callable[[DomainEvent], Awaitable[None]],
     wait_permission: ApprovalCallback | None,
+    active_sessions: dict[str, tuple[AgentGatewayPort, str]] | None = None,
 ) -> AgentTaskResult:
     caps = await gw.discover()
     if not caps.available:
@@ -106,12 +115,16 @@ async def _run_gateway(
             agent_id=caps.agent_id, role=role, content="", success=False, error="Unavailable"
         )
     sid = await gw.start_session(Path(state["worktree_path"]), role)
+    if active_sessions is not None:
+        active_sessions[state["mission_id"]] = (gw, sid)
     try:
         async def _perm(req: ApprovalRequest) -> bool:
             return await wait_permission(req) if wait_permission else False
 
         return await gw.run_task(sid, prompt, role, publish, _perm, state["mission_id"])
     finally:
+        if active_sessions is not None:
+            active_sessions.pop(state["mission_id"], None)
         await gw.close_session(sid)
 
 
@@ -124,13 +137,14 @@ async def execute_hybrid_gateways(
     role: AgentRole,
     publish: Callable[[DomainEvent], Awaitable[None]],
     wait_permission: ApprovalCallback | None,
+    active_sessions: dict[str, tuple[AgentGatewayPort, str]] | None = None,
 ) -> tuple[str, AgentTaskResult] | None:
     engine = state.get("engine", "auto")
     if engine == "native" and native is not None:
-        res = await _run_gateway(native, state, prompt, role, publish, wait_permission)
+        res = await _run_gateway(native, state, prompt, role, publish, wait_permission, active_sessions)
         return ("native", res) if res.success else None
     if engine in ("auto", "acp"):
-        acp_res = await _run_gateway(acp, state, prompt, role, publish, wait_permission)
+        acp_res = await _run_gateway(acp, state, prompt, role, publish, wait_permission, active_sessions)
         if acp_res.success:
             return ("acp", acp_res)
         if engine == "auto" and native is not None:
@@ -147,7 +161,9 @@ async def execute_hybrid_gateways(
                     },
                 )
             )
-            nat_res = await _run_gateway(native, state, prompt, role, publish, wait_permission)
+            nat_res = await _run_gateway(
+                native, state, prompt, role, publish, wait_permission, active_sessions
+            )
             return ("native", nat_res) if nat_res.success else None
     return None
 

@@ -72,8 +72,9 @@ export default function ControlCenterPage() {
   useEffect(() => {
     registerAuthHandler(() => setAuthModalOpen(true));
     const params = new URLSearchParams(window.location.search);
-    const localBase = params.get("local");
-    const token = params.get("token");
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const localBase = hashParams.get("local") ?? params.get("local");
+    const token = hashParams.get("token") ?? params.get("token");
     if (localBase && isAllowedLocalBase(localBase)) {
       setApiBaseUrl(localBase);
       if (token) setApiToken(token);
@@ -164,7 +165,7 @@ export default function ControlCenterPage() {
               title={`Work Privacy Mode ON · Local DB only · Allowed: ${fleet.privacy.allowed_providers.join(", ")}`}
               className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-700/70 text-[10px] font-mono font-semibold text-emerald-300 inline-flex items-center gap-1"
             >
-              <ShieldCheck className="w-3 h-3" /> WORK SAFE
+              <ShieldCheck className="w-3 h-3" /> {fleet.privacy.strict_local_only ? "STRICT OFFLINE" : "WORK SAFE"}
             </span>
           )}
           <span className="hidden xl:inline text-[11px] font-mono text-zinc-500">

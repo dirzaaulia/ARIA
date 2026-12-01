@@ -135,6 +135,7 @@ export interface AgentFleetResponse {
   };
   privacy?: {
     work_privacy_mode: boolean;
+    strict_local_only?: boolean;
     allowed_providers: string[];
     allowed_models: string[];
     protected_branches: string[];

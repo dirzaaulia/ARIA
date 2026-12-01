@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from aria.domain.dlp import is_blocked_host_dir
 from aria.domain.entities import FileTreeNode, HostDirEntry
+from aria.infrastructure.git.workspace_guard import validate_host_path
 
 _MAX_READ_BYTES = 2 * 1024 * 1024
 
@@ -25,10 +27,15 @@ _IGNORED = {
 }
 
 
-def browse_directories(path: str | None = None) -> dict[str, Any]:
+def browse_directories(
+    path: str | None = None, allowed_roots: tuple[Path, ...] = ()
+) -> dict[str, Any]:
     """Lists directories on the local host (Windows drives or macOS/Linux paths)."""
     if not path or not path.strip():
-        if sys.platform == "win32":
+        if allowed_roots:
+            target = allowed_roots[0].expanduser().resolve()
+            target.mkdir(parents=True, exist_ok=True)
+        elif sys.platform == "win32":
             drives = [f"{d}:\\" for d in string.ascii_uppercase if Path(f"{d}:\\").exists()]
             entries = [HostDirEntry(name=d, path=d, is_git_repo=False) for d in drives]
             return {
@@ -37,18 +44,23 @@ def browse_directories(path: str | None = None) -> dict[str, Any]:
                 "home": str(Path.home()),
                 "entries": [{"name": e.name, "path": e.path, "is_git_repo": e.is_git_repo} for e in entries],
             }
-        target = Path.home()
+        else:
+            target = Path.home()
     else:
-        target = Path(path).expanduser().resolve()
+        target = validate_host_path(Path(path), allowed_roots)
 
     if not target.exists() or not target.is_dir():
-        target = Path.home()
+        target = allowed_roots[0].expanduser().resolve() if allowed_roots else Path.home()
 
-    parent = str(target.parent) if target.parent != target else ""
+    parent_path = target.parent
+    allow_parent = parent_path != target and (
+        not allowed_roots or any(parent_path.resolve().is_relative_to(r) for r in allowed_roots)
+    )
+    parent = str(parent_path) if allow_parent and not is_blocked_host_dir(str(parent_path)) else ""
     items: list[HostDirEntry] = []
     try:
         for child in sorted(target.iterdir(), key=lambda p: p.name.lower()):
-            if child.name.startswith(".") and child.name != ".git":
+            if child.name.startswith(".") or is_blocked_host_dir(str(child)):
                 continue
             if child.is_dir():
                 items.append(
@@ -56,10 +68,11 @@ def browse_directories(path: str | None = None) -> dict[str, Any]:
                 )
     except PermissionError:
         pass
+    home_val = str(allowed_roots[0]) if allowed_roots else str(Path.home())
     return {
         "current": str(target),
         "parent": parent,
-        "home": str(Path.home()),
+        "home": home_val,
         "entries": [{"name": e.name, "path": e.path, "is_git_repo": e.is_git_repo} for e in items[:150]],
     }
 
@@ -190,13 +203,18 @@ def write_workspace_file(root: Path, rel_path: str, content: str) -> None:
 
 
 async def clone_git_repository(
-    repo_url: str, target_parent: Path, folder_name: str = "", username: str = "", token: str = ""
+    repo_url: str,
+    target_parent: Path,
+    folder_name: str = "",
+    username: str = "",
+    token: str = "",
+    allowed_roots: tuple[Path, ...] = (),
 ) -> Path:
     clone_url = repo_url.strip()
     if clone_url.startswith("-") or not clone_url.startswith(("https://", "http://", "ssh://", "git@")):
         raise ValueError("Invalid repository URL scheme; use https://, http://, ssh://, or git@")
 
-    parent = target_parent.expanduser().resolve()
+    parent = validate_host_path(target_parent, allowed_roots)
     parent.mkdir(parents=True, exist_ok=True)
     raw_name = folder_name.strip() or clone_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
     if not raw_name or Path(raw_name).is_absolute() or any(sep in raw_name for sep in ("/", "\\", "..")):

@@ -70,6 +70,7 @@ async def get_agent_fleet(request: Request) -> dict[str, Any]:
         "toolchains": {"android_cli": android_info, "android_studio": studio_info},
         "privacy": {
             "work_privacy_mode": privacy.enabled,
+            "strict_local_only": privacy.strict_local_only,
             "allowed_providers": sorted(privacy.allowed_providers),
             "allowed_models": sorted(privacy.allowed_models),
             "protected_branches": sorted(privacy.protected_branches),

@@ -41,7 +41,8 @@ export function useAutoLocalDiagnosis({
     ranRef.current = true;
 
     const params = new URLSearchParams(window.location.search);
-    if (params.has("local") || params.has("magic")) return;
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    if (params.has("local") || params.has("magic") || hashParams.has("local")) return;
     if (/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)) return;
     if (isPreferRemoteHost()) return;
 

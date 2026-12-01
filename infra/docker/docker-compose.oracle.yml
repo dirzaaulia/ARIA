@@ -1,0 +1,52 @@
+services:
+  aria-web:
+    build:
+      context: ../../apps/web
+      dockerfile: ../../infra/docker/web.Dockerfile
+    container_name: aria-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ARIA_WEB_LOCAL_PORT:-3010}:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks:
+      - caddy_net
+
+  aria-api:
+    build:
+      context: ../../apps/api
+      dockerfile: ../../infra/docker/api.Dockerfile
+    container_name: aria-api
+    restart: unless-stopped
+    env_file:
+      - ${ARIA_API_ENV_FILE:-/home/ubuntu/aria-api.env}
+    ports:
+      - "127.0.0.1:${ARIA_API_LOCAL_PORT:-8765}:8765"
+    volumes:
+      - ${ARIA_WORKSPACES_DIR:-/home/ubuntu/aria-workspaces}:/workspaces
+      - aria_cache:/home/aria/.cache
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 3G
+    networks:
+      - caddy_net
+      - pg_net
+
+volumes:
+  aria_cache:
+
+networks:
+  caddy_net:
+    external: true
+    name: ${ARIA_DOCKER_NETWORK:-jarvis_jarvis_net}
+  pg_net:
+    external: true
+    name: ${ARIA_PG_NETWORK:-aria-pgvector_default}

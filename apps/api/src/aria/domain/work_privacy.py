@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 HARD_BLOCKED_WORK_GATEWAYS: frozenset[str] = frozenset({"kilo", "opencode", "nous", "llm7"})
+STRICT_LOCAL_ONLY_GATEWAYS: frozenset[str] = frozenset({"ollama", "corporate"})
 DEFAULT_WORK_ALLOWED_PROVIDERS: frozenset[str] = frozenset(
     {"ollama", "corporate", "groq", "sambanova", "cloudflare"}
 )
@@ -13,8 +14,10 @@ DEFAULT_PROTECTED_BRANCHES: frozenset[str] = frozenset({"main", "master", "devel
 @dataclass(frozen=True)
 class WorkPrivacyConfig:
     enabled: bool = False
+    strict_local_only: bool = False
     allowed_providers: frozenset[str] = DEFAULT_WORK_ALLOWED_PROVIDERS
     allowed_models: frozenset[str] = frozenset()
+    allowed_mcp_servers: frozenset[str] = frozenset()
     protected_branches: frozenset[str] = DEFAULT_PROTECTED_BRANCHES
     allow_cloud_voice: bool = False
 
@@ -48,12 +51,29 @@ def is_gateway_allowed(
     gw = normalize_gateway_id(gateway_id)
     if is_stealth or gw in HARD_BLOCKED_WORK_GATEWAYS:
         return False
+    if cfg.strict_local_only and gw not in STRICT_LOCAL_ONLY_GATEWAYS:
+        return False
     if gw not in cfg.allowed_providers:
         return False
     if cfg.allowed_models and model_id:
         mid = model_id.strip().lower()
         return mid in cfg.allowed_models or f"{gw}:{mid}" in cfg.allowed_models
     return True
+
+
+def is_acp_allowed(cfg: WorkPrivacyConfig) -> bool:
+    """Block external cloud ACP execution when strict_local_only is enforced in work mode."""
+    return not (cfg.enabled and cfg.strict_local_only)
+
+
+def is_mcp_server_allowed(cfg: WorkPrivacyConfig, server_name: str) -> bool:
+    """Enforce MCP server allowlist (or deny all in strict offline mode unless allowlisted)."""
+    if not cfg.enabled:
+        return True
+    name = server_name.strip().lower()
+    if cfg.allowed_mcp_servers:
+        return name in cfg.allowed_mcp_servers
+    return not cfg.strict_local_only
 
 
 def is_protected_branch(cfg: WorkPrivacyConfig, branch_name: str) -> bool:

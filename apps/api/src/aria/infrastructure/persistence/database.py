@@ -12,7 +12,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from aria.infrastructure.config.settings import Settings
@@ -38,8 +38,19 @@ class DatabaseManager:
         self.settings = settings
         self.is_sqlite = settings.is_sqlite
         if self.is_sqlite:
-            _sqlite_paths(settings.database_url)
+            db_path, _ = _sqlite_paths(settings.database_url)
             self.engine: AsyncEngine = create_async_engine(settings.sqlalchemy_async_url, echo=False)
+            is_memory = db_path is None
+
+            @event.listens_for(self.engine.sync_engine, "connect")
+            def _configure_sqlite_conn(dbapi_conn: Any, _rec: Any) -> None:
+                cur = dbapi_conn.cursor()
+                cur.execute("PRAGMA foreign_keys=ON")
+                cur.execute("PRAGMA busy_timeout=5000")
+                cur.execute("PRAGMA synchronous=NORMAL")
+                if not is_memory:
+                    cur.execute("PRAGMA journal_mode=WAL")
+                cur.close()
         else:
             self.engine = create_async_engine(
                 settings.sqlalchemy_async_url, pool_size=10, max_overflow=10, echo=False
@@ -54,11 +65,12 @@ class DatabaseManager:
         if self.is_sqlite:
             db_path, ckpt_path = _sqlite_paths(self.settings.database_url)
             async with self.engine.begin() as conn:
-                await conn.execute(text("PRAGMA foreign_keys=ON"))
-                if db_path is not None:
-                    await conn.execute(text("PRAGMA journal_mode=WAL"))
                 await conn.run_sync(Base.metadata.create_all)
             ckpt_conn = await aiosqlite.connect(ckpt_path)
+            await ckpt_conn.execute("PRAGMA busy_timeout=5000")
+            await ckpt_conn.execute("PRAGMA synchronous=NORMAL")
+            if db_path is not None and ckpt_path != ":memory:":
+                await ckpt_conn.execute("PRAGMA journal_mode=WAL")
             sqlite_saver = AsyncSqliteSaver(ckpt_conn)
             await sqlite_saver.setup()
             self._sqlite_ckpt_conn = ckpt_conn

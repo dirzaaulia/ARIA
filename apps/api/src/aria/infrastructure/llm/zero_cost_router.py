@@ -3,10 +3,12 @@
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 from aria.domain.agent_tools import LLMMessage, LLMToolResponse, ToolSpec
+from aria.domain.dlp import redact_secrets
 from aria.domain.entities import AgentRole
 from aria.domain.model_registry import TrustIsolationPolicy
 from aria.domain.ports import ModelRegistryPort
@@ -141,15 +143,27 @@ class ZeroCostLLMRouter:
     async def discover_live_free_models(self) -> dict[str, list[str]]:
         return await ModelDiscoveryEngine(self._settings).discover_live_catalog()
 
+    @staticmethod
+    def _scrub_messages(messages: list[LLMMessage]) -> list[LLMMessage]:
+        return [
+            replace(m, content=redact_secrets(m.content)) if m.content else m
+            for m in messages
+        ]
+
     async def _call_gemini(
         self, system: str, prompt: str, model: str = "gemini-3-flash-preview"
     ) -> dict[str, Any]:
-        return await call_gemini_rest(self._settings.gemini_api_key, model, system, prompt)
+        return await call_gemini_rest(
+            self._settings.gemini_api_key, model, redact_secrets(system), redact_secrets(prompt)
+        )
 
     async def _call_openai_compat(
         self, url: str, key: str, model: str, system: str, prompt: str, provider_id: str
     ) -> dict[str, Any]:
-        return await call_openai_compat_rest(url, key, model, system, prompt, provider_id)
+        is_local = provider_id in ("ollama", "corporate")
+        sys_txt = system if is_local else redact_secrets(system)
+        usr_txt = prompt if is_local else redact_secrets(prompt)
+        return await call_openai_compat_rest(url, key, model, sys_txt, usr_txt, provider_id)
 
     async def _call_gemini_tools(
         self,
@@ -158,11 +172,12 @@ class ZeroCostLLMRouter:
         model: str = "gemini-3-flash-preview",
         on_delta: DeltaCallback | None = None,
     ) -> LLMToolResponse:
+        safe_msgs = self._scrub_messages(messages)
         if on_delta is not None:
             return await stream_gemini_tools(
-                self._settings.gemini_api_key, model, messages, tools, on_delta=on_delta
+                self._settings.gemini_api_key, model, safe_msgs, tools, on_delta=on_delta
             )
-        return await call_gemini_tools(self._settings.gemini_api_key, model, messages, tools)
+        return await call_gemini_tools(self._settings.gemini_api_key, model, safe_msgs, tools)
 
     async def _call_openai_compat_tools(
         self,
@@ -174,8 +189,9 @@ class ZeroCostLLMRouter:
         provider_id: str,
         on_delta: DeltaCallback | None = None,
     ) -> LLMToolResponse:
+        safe_msgs = messages if provider_id in ("ollama", "corporate") else self._scrub_messages(messages)
         if on_delta is not None:
             return await stream_openai_compat_tools(
-                url, key, model, messages, tools, provider_id, on_delta=on_delta
+                url, key, model, safe_msgs, tools, provider_id, on_delta=on_delta
             )
-        return await call_openai_compat_tools(url, key, model, messages, tools, provider_id)
+        return await call_openai_compat_tools(url, key, model, safe_msgs, tools, provider_id)

@@ -17,9 +17,9 @@ describe("HostTargetSwitcher", () => {
     render(
       <HostTargetSwitcher hostEpoch={0} onHostChanged={onHostChanged} onOpenWizard={vi.fn()} />
     );
-    expect(screen.getByText("Remote Host")).toBeTruthy();
+    expect(screen.getByText("Cloud 24/7")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: /Remote Host/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Cloud 24\/7/i }));
     expect(await screen.findByText(/Auto-Diagnosis & Setup Wizard/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Connect This Machine/i }));

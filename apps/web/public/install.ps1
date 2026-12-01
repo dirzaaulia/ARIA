@@ -24,8 +24,17 @@ try {
 } catch {}
 
 if (-not $isUp) {
-    Start-Process -FilePath "aria" -ArgumentList @("start", "--work", "--port", "$Port", "--web-url", $WebUrl, "--open") -WindowStyle Minimized
-    Write-Host "[OK] Started A.R.I.A. local runner & opening $WebUrl..." -ForegroundColor Green
+    Start-Process -FilePath "aria" -ArgumentList @("start", "--work", "--port", "$Port", "--web-url", $WebUrl) -WindowStyle Hidden
+    $localEnv = Join-Path $HOME ".aria\local.env"
+    $token = ""
+    if (Test-Path $localEnv) {
+        $line = Get-Content $localEnv | Where-Object { $_ -match '^ARIA_API_TOKEN=' } | Select-Object -First 1
+        if ($line) { $token = ($line -split '=', 2)[1].Trim().Trim('"').Trim("'") }
+    }
+    $pairUrl = "$($WebUrl.TrimEnd('/'))/#local=http://127.0.0.1:$Port"
+    if ($token) { $pairUrl = "$pairUrl&token=$token" }
+    Write-Host "[OK] Started A.R.I.A. local runner! Open: $pairUrl" -ForegroundColor Green
+    Start-Process $pairUrl
 } else {
     Write-Host "[OK] A.R.I.A. local runner already active on 127.0.0.1:$Port" -ForegroundColor Green
 }

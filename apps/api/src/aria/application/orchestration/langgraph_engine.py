@@ -16,6 +16,7 @@ from aria.application.orchestration.graph_nodes import (
     build_plan_approval,
     build_review_prompt,
     build_verified_lesson,
+    cancel_active_session,
     compute_verify_outcome,
     execute_hybrid_gateways,
     manifest_to_payload,
@@ -71,7 +72,11 @@ class LangGraphOrchestrator:
         self._telemetry = telemetry
         self._memory = memory
         self._wait_permission = permission_waiter
+        self._active_sessions: dict[str, tuple[AgentGatewayPort, str]] = {}
         self._graph = self._build_graph().compile(checkpointer=checkpointer)
+
+    async def cancel_mission_agent(self, mission_id: str) -> None:
+        await cancel_active_session(self._active_sessions, mission_id)
 
     def _build_graph(self) -> StateGraph[MissionGraphState]:
         g: StateGraph[MissionGraphState] = StateGraph(MissionGraphState)
@@ -155,8 +160,9 @@ class LangGraphOrchestrator:
         )
         prompt = build_execution_prompt(state)
         executed = await execute_hybrid_gateways(
-            acp=self._agent, native=self._native, state=state, prompt=prompt,
-            role=role, publish=self._bus.publish, wait_permission=self._wait_permission,
+            acp=self._agent, native=self._native, state=state, prompt=prompt, role=role,
+            publish=self._bus.publish, wait_permission=self._wait_permission,
+            active_sessions=self._active_sessions,
         )
         if executed is not None:
             engine_used, res = executed

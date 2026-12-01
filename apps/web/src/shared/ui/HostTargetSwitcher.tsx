@@ -95,7 +95,7 @@ export function HostTargetSwitcher({
         title={
           localActive
             ? `Direct Local Mode: ${activeBase} · 0 bytes sent to remote server`
-            : "Switch between Remote Host and This Machine (127.0.0.1:8765)"
+            : "Switch between Cloud 24/7 and This Machine (127.0.0.1:8765)"
         }
         className={cn(
           "px-2 py-1 rounded-md border text-[11px] font-mono inline-flex items-center gap-1.5 transition cursor-pointer",
@@ -109,7 +109,7 @@ export function HostTargetSwitcher({
         ) : (
           <Globe className="w-3 h-3 text-zinc-400" />
         )}
-        <span>{localActive ? "This Machine" : "Remote Host"}</span>
+        <span>{localActive ? "This Machine" : "Cloud 24/7"}</span>
         {!localActive && localDetected && (
           <span
             title="Local runner detected on 127.0.0.1:8765"

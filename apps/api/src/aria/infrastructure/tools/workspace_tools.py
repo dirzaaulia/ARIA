@@ -8,96 +8,20 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from aria.domain.agent_tools import ToolSpec
+from aria.domain.dlp import is_sensitive_file_path, redact_secrets
 from aria.domain.entities import ApprovalRequest
 from aria.domain.policies import SafetyPolicyEngine
 from aria.domain.ports import ApprovalCallback
+from aria.infrastructure.tools.process_utils import kill_process_tree, spawn_in_process_group
+from aria.infrastructure.tools.workspace_tool_specs import WORKSPACE_TOOL_SPECS as WORKSPACE_TOOL_SPECS
 
 _SKIP_DIRS = frozenset(
     {".git", ".gradle", ".idea", "build", "node_modules", ".venv", ".next", "__pycache__", ".aria-worktrees"}
 )
 _MAX_FILE_BYTES = 2 * 1024 * 1024
-
-WORKSPACE_TOOL_SPECS: tuple[ToolSpec, ...] = (
-    ToolSpec(
-        name="read_file",
-        description="Read a UTF-8 file inside the worktree with 1-based line numbers.",
-        parameters={
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "start_line": {"type": "integer", "default": 1},
-                "end_line": {"type": "integer", "default": 200},
-            },
-            "required": ["path"],
-        },
-        read_only=True,
-    ),
-    ToolSpec(
-        name="edit_file",
-        description="Surgical search-and-replace edit on an existing file inside the worktree.",
-        parameters={
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "target": {"type": "string"},
-                "replacement": {"type": "string"},
-                "replace_all": {"type": "boolean", "default": False},
-            },
-            "required": ["path", "target", "replacement"],
-        },
-        read_only=False,
-    ),
-    ToolSpec(
-        name="write_file",
-        description="Create or overwrite a file inside the isolated worktree.",
-        parameters={
-            "type": "object",
-            "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
-            "required": ["path", "content"],
-        },
-        read_only=False,
-    ),
-    ToolSpec(
-        name="grep_search",
-        description="Search code using regex/text pattern across worktree files.",
-        parameters={
-            "type": "object",
-            "properties": {
-                "pattern": {"type": "string"},
-                "subpath": {"type": "string", "default": ""},
-                "max_matches": {"type": "integer", "default": 40},
-            },
-            "required": ["pattern"],
-        },
-        read_only=True,
-    ),
-    ToolSpec(
-        name="glob_files",
-        description="List worktree files matching a glob pattern (e.g. '**/*.kt', 'src/**/*.py').",
-        parameters={
-            "type": "object",
-            "properties": {
-                "pattern": {"type": "string", "default": "**/*"},
-                "subpath": {"type": "string", "default": ""},
-            },
-            "required": ["pattern"],
-        },
-        read_only=True,
-    ),
-    ToolSpec(
-        name="run_command",
-        description="Execute a shell command inside the worktree subject to SafetyPolicyEngine & HITL.",
-        parameters={
-            "type": "object",
-            "properties": {
-                "command": {"type": "string"},
-                "timeout_s": {"type": "integer", "default": 90},
-            },
-            "required": ["command"],
-        },
-        read_only=False,
-    ),
+_RG_EXCLUDE_GLOBS = (
+    "--glob", "!.env", "--glob", "!.env.*", "--glob", "!*.env",
+    "--glob", "!*.pem", "--glob", "!*.key", "--glob", "!*.p12", "--glob", "!*.pfx",
 )
 
 
@@ -117,22 +41,29 @@ async def _exec_grep(cwd: Path, args: dict[str, Any]) -> str:
     limit = max(1, min(int(args.get("max_matches", 40)), 80))
     if rg := shutil.which("rg"):
         proc = await asyncio.create_subprocess_exec(
-            rg, "--line-number", "--no-heading", "--max-count", "10", pattern, str(root),
+            rg, "--line-number", "--no-heading", "--max-count", "10",
+            *_RG_EXCLUDE_GLOBS, pattern, str(root),
             cwd=str(cwd), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         )
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=20.0)
-        lines = out.decode(errors="ignore").splitlines()[:limit]
+        lines = [redact_secrets(ln) for ln in out.decode(errors="ignore").splitlines()[:limit]]
         return "\n".join(lines) or "No matches."
     regex = re.compile(pattern)
     hits: list[str] = []
     for p in sorted(root.rglob("*")):
         if len(hits) >= limit:
             break
-        if not p.is_file() or any(part in _SKIP_DIRS for part in p.parts) or p.stat().st_size > 200_000:
+        if (
+            not p.is_file()
+            or any(part in _SKIP_DIRS for part in p.parts)
+            or is_sensitive_file_path(str(p))
+            or p.stat().st_size > 200_000
+        ):
             continue
         for idx, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
             if regex.search(line):
-                hits.append(f"{p.relative_to(cwd.resolve()).as_posix()}:{idx}: {line[:180]}")
+                rel = p.relative_to(cwd.resolve()).as_posix()
+                hits.append(f"{rel}:{idx}: {redact_secrets(line[:180])}")
                 if len(hits) >= limit:
                     break
     return "\n".join(hits) or "No matches."
@@ -162,15 +93,16 @@ async def _exec_shell(
         if sys.platform == "win32"
         else ["sh", "-c", command]
     )
-    proc = await asyncio.create_subprocess_exec(
-        *shell_cmd, cwd=str(cwd), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
-    )
+    proc = await spawn_in_process_group(*shell_cmd, cwd=cwd)
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=max(5.0, min(timeout_s, 180.0)))
     except TimeoutError:
-        proc.kill()
+        await kill_process_tree(proc)
         return f"Command timed out after {timeout_s}s"
-    txt = out.decode(errors="ignore").strip()
+    except asyncio.CancelledError:
+        await kill_process_tree(proc)
+        raise
+    txt = redact_secrets(out.decode(errors="ignore").strip())
     return f"exit_code={proc.returncode}\n{txt}"
 
 
@@ -184,6 +116,9 @@ async def execute_workspace_tool(
 ) -> str:
     if name == "read_file":
         target = resolve_in_worktree(cwd, str(args["path"]))
+        rel_str = target.relative_to(cwd.resolve()).as_posix()
+        if is_sensitive_file_path(rel_str):
+            return f"Blocked by DLP policy: reading sensitive secret file is forbidden ({args['path']})"
         if not target.is_file():
             return f"File not found: {args['path']}"
         if target.stat().st_size > _MAX_FILE_BYTES:
@@ -191,7 +126,7 @@ async def execute_workspace_tool(
         lines = target.read_text(encoding="utf-8", errors="ignore").splitlines()
         start = max(1, int(args.get("start_line", 1)))
         end = min(len(lines), int(args.get("end_line", start + 199)))
-        numbered = [f"{i}: {lines[i - 1]}" for i in range(start, end + 1)]
+        numbered = [f"{i}: {redact_secrets(lines[i - 1])}" for i in range(start, end + 1)]
         return f"({len(lines)} total lines)\n" + "\n".join(numbered)
 
     if name == "edit_file":
@@ -234,7 +169,9 @@ async def execute_workspace_tool(
         matches = [
             p.relative_to(cwd.resolve()).as_posix()
             for p in sorted(root.glob(pat))
-            if p.is_file() and not any(part in _SKIP_DIRS for part in p.parts)
+            if p.is_file()
+            and not any(part in _SKIP_DIRS for part in p.parts)
+            and not is_sensitive_file_path(str(p))
         ][:80]
         return "\n".join(matches) or "No files matched."
 

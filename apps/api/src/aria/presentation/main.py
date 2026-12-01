@@ -65,13 +65,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60.0)
+    auth_limiter = SlidingWindowRateLimiter(max_requests=10, window_seconds=60.0)
 
     @app.middleware("http")
     async def attach_request_id(request: Request, call_next: Any) -> Response:
         req_id = request.headers.get("X-Request-ID") or f"req-{uuid.uuid4().hex[:10]}"
         token = request_id_var.set(req_id)
         try:
-            response = await security_and_rate_limit_middleware(request, call_next, limiter)
+            response = await security_and_rate_limit_middleware(
+                request, call_next, limiter, auth_limiter=auth_limiter
+            )
             response.headers["X-Request-ID"] = req_id
             return response
         finally:
@@ -99,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "version": "2.0.0",
             "os": sys.platform,
             "work_privacy_mode": c.settings.work_privacy_mode,
+            "strict_local_only": c.settings.work_strict_local_only,
         }
 
     @app.get("/health/ready")

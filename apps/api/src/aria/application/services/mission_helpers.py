@@ -5,7 +5,8 @@ from typing import Any
 
 from aria.application.orchestration.graph_state import MissionGraphState
 from aria.domain.entities import Mission, MissionStatus, WorktreeSession
-from aria.domain.ports import ConversationRepoPort, MissionRepoPort
+from aria.domain.events import DomainEvent, EventKind
+from aria.domain.ports import ConversationRepoPort, EventBusPort, MissionRepoPort
 
 
 def initial_mission_state(
@@ -89,3 +90,27 @@ async def reconcile_stale_running_missions(
             )
         count += 1
     return count
+
+
+async def emit_approval_required(bus: EventBusPort, req: Any) -> None:
+    await bus.publish(
+        DomainEvent(
+            mission_id=req.mission_id,
+            kind=EventKind.APPROVAL_REQUIRED,
+            payload={"approval_id": req.id, "title": req.title, "details": req.details},
+        )
+    )
+
+
+async def emit_mission_completed(bus: EventBusPort, mission: Mission, out: dict[str, Any]) -> None:
+    await bus.publish(
+        DomainEvent(
+            mission_id=mission.id,
+            kind=EventKind.MISSION_COMPLETED,
+            payload={
+                "output": mission.final_output,
+                "quality_passed": out.get("quality_passed", True),
+                "quality_summary": out.get("quality_summary", ""),
+            },
+        )
+    )

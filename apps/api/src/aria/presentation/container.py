@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import WebSocket
@@ -26,6 +27,7 @@ from aria.infrastructure.llm.qualification import ModelQualificationService
 from aria.infrastructure.llm.zero_cost_router import ZeroCostLLMRouter
 from aria.infrastructure.mcp.mcp_registry import MCPRegistry
 from aria.infrastructure.persistence.acp_profile_repo import PostgresACPProfileRepo
+from aria.infrastructure.persistence.auth_session_repo import AuthSessionRepo
 from aria.infrastructure.persistence.conversation_repo import PostgresConversationRepo
 from aria.infrastructure.persistence.database import DatabaseManager
 from aria.infrastructure.persistence.mission_repo import PostgresMissionRepo
@@ -86,10 +88,12 @@ class AppContainer:
         )
         self.model_registry_repo = PostgresModelRegistryRepo(self.db.session_factory)
         self.acp_profile_repo = PostgresACPProfileRepo(self.db.session_factory)
+        self.auth_session_repo = AuthSessionRepo(self.db.session_factory)
         self.telemetry = OTelPostgresRecorder(self.db.session_factory)
         self.event_bus = LiveEventBus(self.mission_repo)
 
-        self.mcp_registry = MCPRegistry(self.settings.mcp_config_path)
+        privacy = self.settings.build_work_privacy_config()
+        self.mcp_registry = MCPRegistry(self.settings.mcp_config_path, privacy=privacy)
         self.acp_gateway = AntigravityACPAdapter(
             self.settings, mcp_registry=self.mcp_registry, profile_repo=self.acp_profile_repo
         )
@@ -101,7 +105,6 @@ class AppContainer:
             self.settings, self.model_discovery, self.model_qualifier, self.model_registry_repo
         )
         self.verifier = AndroidAndStackVerifier()
-        privacy = self.settings.build_work_privacy_config()
         self.worktrees = GitWorktreeManager(
             self.settings.worktree_folder_name,
             protected_branches=privacy.protected_branches if privacy.enabled else frozenset(),
@@ -158,16 +161,21 @@ class AppContainer:
         )
         await self.acp_profile_repo.seed_default_profiles(self.settings)
         await self.acp_profile_repo.enforce_single_active()
+        from aria.presentation.auth import session_auth_store
+
+        session_auth_store.attach_repo(self.auth_session_repo)
+        await self.auth_session_repo.prune_expired(datetime.now(UTC))
         await self.mission_service.reconcile_orphaned_missions()
         self.model_maintenance.start()
         if self.settings.api_token:
-            from aria.presentation.auth import session_auth_store
-
             code = session_auth_store.issue_magic_code()
             base = self.settings.public_url.rstrip("/") or "http://localhost:3000"
             logging.getLogger("aria.auth").info("One-click Magic Login URL: %s/?magic=%s", base, code)
 
     async def shutdown(self) -> None:
+        from aria.presentation.auth import session_auth_store
+
+        session_auth_store.detach_repo(self.auth_session_repo)
         await self.model_maintenance.stop()
         await self.acp_gateway.shutdown()
         if self.mission_service is not None:

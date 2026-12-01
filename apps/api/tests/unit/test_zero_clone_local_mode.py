@@ -110,4 +110,4 @@ def test_cli_local_env_and_pair_url(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     _, token2 = ensure_local_env(tmp_path)
     assert token2 == token
     pair = build_pair_url("https://aria.dirzaaulia.com/", 8765, token)
-    assert pair == f"https://aria.dirzaaulia.com/?local=http://127.0.0.1:8765&token={token}"
+    assert pair == f"https://aria.dirzaaulia.com/#local=http://127.0.0.1:8765&token={token}"

@@ -18,33 +18,13 @@ from acp.schema import (
     WriteTextFileResponse,
 )
 
+from aria.domain.dlp import is_sensitive_file_path, redact_secrets
 from aria.domain.entities import AgentRole, ApprovalRequest
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.policies import SafetyPolicyEngine
+from aria.infrastructure.acp.acp_meta import extract_command_and_path
 
-
-def _extract_command_and_path(meta: dict[str, Any]) -> tuple[str | None, str | None]:
-    raw_input = meta.get("raw_input")
-    cmd: str | None = None
-    fpath: str | None = None
-    if isinstance(raw_input, dict):
-        for key in ("command", "cmd", "CommandLine", "script"):
-            val = raw_input.get(key)
-            if isinstance(val, str) and val.strip():
-                cmd = val.strip()
-                break
-        for key in ("path", "file_path", "TargetFile", "file"):
-            val = raw_input.get(key)
-            if isinstance(val, str) and val.strip():
-                fpath = val.strip()
-                break
-    elif isinstance(raw_input, str) and raw_input.strip():
-        cmd = raw_input.strip()
-    locations = meta.get("locations") or []
-    if not fpath and isinstance(locations, list) and locations:
-        first = locations[0]
-        fpath = getattr(first, "path", None) or (first.get("path") if isinstance(first, dict) else None)
-    return cmd, fpath
+_extract_command_and_path = extract_command_and_path
 
 
 class BridgeACPClient:
@@ -215,7 +195,11 @@ class BridgeACPClient:
         target = (self._cwd / path).resolve()
         if not target.is_relative_to(self._cwd) or not target.is_file():
             return ReadTextFileResponse(content="")
-        return ReadTextFileResponse(content=target.read_text(encoding="utf-8", errors="ignore"))
+        rel = target.relative_to(self._cwd).as_posix()
+        if is_sensitive_file_path(rel):
+            return ReadTextFileResponse(content="")
+        raw_txt = target.read_text(encoding="utf-8", errors="ignore")
+        return ReadTextFileResponse(content=redact_secrets(raw_txt))
 
     async def write_text_file(
         self, content: str, path: str, session_id: str, **kwargs: Any

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from aria.application.context.repo_ranker import build_ranked_repo_map
+from aria.domain.dlp import is_sensitive_file_path, redact_secrets
 from aria.domain.entities import AgentRole, ContextSlice
 from aria.domain.ports import MemoryStorePort
 
@@ -60,18 +61,25 @@ class ContextEngine:
             except Exception:
                 memory_hits = 0
 
+        root = worktree_path.resolve()
         for token in objective.split():
             clean = token.strip("`\"'.,;:()[]")
             if "/" in clean or "." in clean:
-                candidate = worktree_path / clean
-                if candidate.is_file() and candidate.stat().st_size < 40_000:
+                if is_sensitive_file_path(clean):
+                    continue
+                candidate = (root / clean).resolve()
+                if (
+                    candidate.is_relative_to(root)
+                    and candidate.is_file()
+                    and candidate.stat().st_size < 40_000
+                ):
                     attached_files.append(clean)
                     snippet = candidate.read_text(encoding="utf-8", errors="ignore")[:3000]
                     sections.append(f"## Relevant File ({clean})\n{snippet}")
                     if len(attached_files) >= 4:
                         break
 
-        combined = "\n\n".join(sections)
+        combined = redact_secrets("\n\n".join(sections))
         if len(combined) > budget:
             combined = combined[:budget] + "\n...[context truncated to budget]"
 
