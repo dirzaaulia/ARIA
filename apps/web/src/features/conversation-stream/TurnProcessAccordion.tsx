@@ -46,13 +46,17 @@ export function TurnProcessAccordion({
 
   const events = liveEvents.length >= persistedEvents.length ? liveEvents : persistedEvents;
 
-  const { thoughtText, tools, planSteps, artifacts } = useMemo(() => {
+  const { thoughtText, tools, planSteps, artifacts, roles, autoFixCount, reviewNotes } = useMemo(() => {
     const thoughts: string[] = [];
     const toolMap = new Map<string, ToolStep>();
     const plans: string[] = [];
     const arts: ArtifactItem[] = [];
+    const roleSet = new Set<string>();
+    let fixCount = 0;
+    let latestReview = "";
 
     for (const ev of events) {
+      if (ev.agent_role) roleSet.add(ev.agent_role);
       if (ev.kind === "thought_delta") {
         const txt = typeof ev.payload?.text === "string" ? ev.payload.text : "";
         if (txt) thoughts.push(txt);
@@ -60,6 +64,10 @@ export function TurnProcessAccordion({
         for (const s of ev.payload.steps) {
           if (typeof s === "string") plans.push(s);
         }
+      } else if (ev.kind === "quality_retry" && ev.payload?.reason === "review_needs_fix") {
+        fixCount += 1;
+      } else if (ev.kind === "review_completed" && typeof ev.payload?.notes === "string") {
+        latestReview = ev.payload.notes;
       } else if (ev.kind === "artifact_ready" && typeof ev.payload?.filename === "string") {
         const fname = ev.payload.filename;
         if (!arts.some((a) => a.filename === fname)) {
@@ -97,12 +105,20 @@ export function TurnProcessAccordion({
     const resolvedTools = Array.from(toolMap.values()).map((t) =>
       !isRunning && t.status === "running" ? { ...t, status: "completed" as const } : t
     );
-    return { thoughtText: thoughts.join(""), tools: resolvedTools, planSteps: plans, artifacts: arts };
+    return {
+      thoughtText: thoughts.join(""),
+      tools: resolvedTools,
+      planSteps: plans,
+      artifacts: arts,
+      roles: Array.from(roleSet),
+      autoFixCount: fixCount,
+      reviewNotes: latestReview,
+    };
   }, [events, isRunning]);
 
   if (
     !missionId ||
-    (!isRunning && !thoughtText && tools.length === 0 && planSteps.length === 0 && artifacts.length === 0)
+    (!isRunning && !thoughtText && tools.length === 0 && planSteps.length === 0 && artifacts.length === 0 && !reviewNotes)
   ) {
     return null;
   }
@@ -128,12 +144,26 @@ export function TurnProcessAccordion({
             {isRunning ? "Thinking & running tools..." : "Thought & Tools"}
             {tools.length > 0 ? ` · ${tools.length} tool${tools.length > 1 ? "s" : ""}` : ""}
           </span>
+          {autoFixCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-950/70 border border-amber-700/60 text-amber-300 text-[10px]">
+              Auto-Fix x{autoFixCount}
+            </span>
+          )}
         </span>
         <span className="text-[10px] text-zinc-500 flex-shrink-0">{open ? "Hide" : "Show"}</span>
       </button>
 
       {open && (
         <div className="px-3 py-2 border-t border-zinc-800/70 space-y-2 text-[11px]">
+          {roles.length > 0 && (
+            <div className="flex flex-wrap gap-1 font-mono text-[10px]">
+              {roles.map((r) => (
+                <span key={r} className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">
+                  {r}
+                </span>
+              ))}
+            </div>
+          )}
           {planSteps.length > 0 && (
             <div className="space-y-0.5 text-zinc-400 font-mono">
               {planSteps.map((s, idx) => (
@@ -184,6 +214,12 @@ export function TurnProcessAccordion({
                   </span>
                 </div>
               ))}
+            </div>
+          )}
+          {reviewNotes && (
+            <div className="p-2 rounded bg-zinc-950 border border-zinc-800/80 text-zinc-300 font-sans whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
+              <div className="text-[10px] font-mono text-sky-300 mb-1">Code &amp; Security Review</div>
+              {reviewNotes}
             </div>
           )}
         </div>

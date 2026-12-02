@@ -14,18 +14,22 @@ from aria.application.context.context_engine import ContextEngine
 from aria.application.orchestration.graph_nodes import (
     build_execution_prompt,
     build_plan_approval,
-    build_review_prompt,
     build_verified_lesson,
     cancel_active_session,
     compute_verify_outcome,
     execute_hybrid_gateways,
     manifest_to_payload,
     route_after_approval,
+    route_after_review,
     route_after_verify,
     select_execution_role,
 )
 from aria.application.orchestration.graph_state import MissionGraphState as MissionGraphState
 from aria.application.orchestration.strategies import OrchestrationStrategy
+from aria.application.orchestration.swarm_runner import (
+    execute_review_step,
+    prepare_execution_prompt_and_recon,
+)
 from aria.application.quality.quality_gate import QualityGateService
 from aria.domain.entities import AgentRole, ExecutionMode
 from aria.domain.events import DomainEvent, EventKind
@@ -95,7 +99,7 @@ class LangGraphOrchestrator:
         g.add_conditional_edges("approval_gate", route_after_approval, {"execute": "execute", END: END})
         g.add_edge("execute", "verify")
         g.add_conditional_edges("verify", route_after_verify, {"execute": "execute", "review": "review"})
-        g.add_edge("review", END)
+        g.add_conditional_edges("review", route_after_review, {"execute": "execute", END: END})
         return g
 
     async def _emit(
@@ -158,7 +162,9 @@ class LangGraphOrchestrator:
             },
             role=role.value,
         )
-        prompt = build_execution_prompt(state)
+        prompt, brief = await prepare_execution_prompt_and_recon(
+            self._llm, state, self._emit, build_execution_prompt
+        )
         executed = await execute_hybrid_gateways(
             acp=self._agent, native=self._native, state=state, prompt=prompt, role=role,
             publish=self._bus.publish, wait_permission=self._wait_permission,
@@ -170,6 +176,7 @@ class LangGraphOrchestrator:
             return {
                 "agent_output": res.content, "files_modified": list(res.files_modified),
                 "execution_applied": True, "engine_used": engine_used,
+                "swarm_brief": brief, "review_needs_fix": False,
             }
         sys_p = f"You are A.R.I.A. {role.value} on {state['worktree_path']}. Provide concrete code."
         llm_res = await self._llm.complete(system=sys_p, prompt=prompt, role=role)
@@ -180,6 +187,7 @@ class LangGraphOrchestrator:
         return {
             "agent_output": str(llm_res.get("content", "")), "files_modified": [],
             "execution_applied": False, "engine_used": "llm-text",
+            "swarm_brief": brief, "review_needs_fix": False,
         }
 
     async def _verify_node(self, state: MissionGraphState) -> dict[str, Any]:
@@ -216,21 +224,14 @@ class LangGraphOrchestrator:
     async def _review_node(self, state: MissionGraphState) -> dict[str, Any]:
         team_mod = state["mode"] == ExecutionMode.TEAM.value and bool(state.get("files_modified"))
         if not (state["mode"] == ExecutionMode.MISSION.value or team_mod):
-            return {"review_notes": ""}
+            return {"review_notes": "", "review_needs_fix": False}
         t0 = time.perf_counter()
-        sys_p = "You are A.R.I.A. Code Reviewer. Summarize risks, edge cases, and readiness concisely."
-        try:
-            rev_p = build_review_prompt(state)
-            res = await self._llm.complete(system=sys_p, prompt=rev_p, role=AgentRole.CODE_REVIEWER)
-            notes = str(res.get("content", ""))
-        except Exception as exc:
-            notes = f"Reviewer skipped: {exc}"
-        rev_pay = {"notes": notes[:500]}
-        await self._emit(
-            state["mission_id"], EventKind.REVIEW_COMPLETED, rev_pay, role=AgentRole.CODE_REVIEWER.value
+        ws = getattr(self._quality, "_workspace", None)
+        out = await execute_review_step(self._llm, ws, state, self._emit)
+        await self._span(
+            state["mission_id"], "graph.review", {"has_notes": bool(out.get("review_notes"))}, t0
         )
-        await self._span(state["mission_id"], "graph.review", {"has_notes": bool(notes)}, t0)
-        return {"review_notes": notes}
+        return out
 
     async def run(self, initial: MissionGraphState) -> tuple[dict[str, Any], bool]:
         cfg: RunnableConfig = {"configurable": {"thread_id": initial["mission_id"]}}

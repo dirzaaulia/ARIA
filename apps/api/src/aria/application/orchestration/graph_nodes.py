@@ -15,6 +15,10 @@ def route_after_approval(state: MissionGraphState) -> str:
     return "execute" if state.get("approved", True) else "__end__"
 
 
+def route_after_review(state: MissionGraphState) -> str:
+    return "execute" if state.get("review_needs_fix", False) else "__end__"
+
+
 def route_after_verify(state: MissionGraphState) -> str:
     if state["mode"] in ("mission", "team") and not state.get("execution_applied", False):
         return "review"
@@ -35,6 +39,8 @@ def build_execution_prompt(state: MissionGraphState) -> str:
     steps_txt = "\n".join(f"- {s}" for s in state["plan_steps"])
     hist = state.get("conversation_history", "").strip()
     hist_block = f"\n\nPrior Conversation Turns:\n{hist}" if hist else ""
+    brief = state.get("swarm_brief", "").strip()
+    brief_block = f"\n\nSwarm Reconnaissance Brief:\n{brief}" if brief else ""
     feedback = state.get("verify_feedback", "").strip()
     retry_block = (
         f"\n\nPREVIOUS VERIFICATION FAILED (Attempt {state.get('retry_count', 0)}). "
@@ -44,7 +50,7 @@ def build_execution_prompt(state: MissionGraphState) -> str:
     )
     return (
         f"Objective: {state['objective']}\n\nPlan:\n{steps_txt}"
-        f"{hist_block}{retry_block}\n\nContext:\n{state['context_text']}"
+        f"{hist_block}{brief_block}{retry_block}\n\nContext:\n{state['context_text']}"
     )
 
 

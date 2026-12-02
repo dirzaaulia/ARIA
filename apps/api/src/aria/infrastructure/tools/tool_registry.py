@@ -9,11 +9,13 @@ from aria.domain.entities import AgentRole
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ApprovalCallback, MCPPort
 from aria.infrastructure.tools.android_tools import ANDROID_TOOL_SPECS, execute_android_tool
+from aria.infrastructure.tools.git_ast_tools import GIT_AST_TOOL_SPECS, execute_git_ast_tool
 from aria.infrastructure.tools.workspace_tools import WORKSPACE_TOOL_SPECS, execute_workspace_tool
 
 _READ_ONLY_ROLES = frozenset({AgentRole.RESEARCHER, AgentRole.CODE_REVIEWER, AgentRole.SECURITY_REVIEWER})
 _ANDROID_NAMES = frozenset(s.name for s in ANDROID_TOOL_SPECS)
 _WORKSPACE_NAMES = frozenset(s.name for s in WORKSPACE_TOOL_SPECS)
+_GIT_AST_NAMES = frozenset(s.name for s in GIT_AST_TOOL_SPECS)
 
 _MCP_LIST_SPEC = ToolSpec(
     name="mcp_list_tools",
@@ -77,7 +79,8 @@ class ToolBelt:
 
     def specs(self) -> list[ToolSpec]:
         ro_only = self._role in _READ_ONLY_ROLES
-        base = [s for s in (*WORKSPACE_TOOL_SPECS, *ANDROID_TOOL_SPECS) if not ro_only or s.read_only]
+        all_base = (*WORKSPACE_TOOL_SPECS, *GIT_AST_TOOL_SPECS, *ANDROID_TOOL_SPECS)
+        base = [s for s in all_base if not ro_only or s.read_only]
         if self._mcp is not None:
             base.append(_MCP_LIST_SPEC)
             if not ro_only:
@@ -113,6 +116,8 @@ class ToolBelt:
                     self._on_permission,
                     self.files_modified,
                 )
+            elif call.name in _GIT_AST_NAMES:
+                out = await execute_git_ast_tool(call.name, call.arguments, self._cwd)
             elif call.name in _ANDROID_NAMES:
                 out = await execute_android_tool(
                     call.name, call.arguments, self._cwd, self._mission_id, self._on_permission

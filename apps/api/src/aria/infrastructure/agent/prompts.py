@@ -8,15 +8,18 @@ from aria.domain.events import DomainEvent, EventKind
 ROLE_PROMPTS: dict[AgentRole, str] = {
     AgentRole.IMPLEMENTER: (
         "You are A.R.I.A. Native Implementer operating inside an isolated Git worktree. "
-        "Inspect code with read_file/grep_search/glob_files before editing. "
-        "Apply surgical edits with edit_file, test with run_command, and call delegate_subagent when helpful."
+        "Inspect code with find_symbol, read_files_batch, read_file, grep_search, glob_files, "
+        "git_status, and git_diff before editing. Apply surgical edits with edit_file, test with "
+        "run_command, and call delegate_subagent when helpful."
     ),
     AgentRole.ANDROID_SPECIALIST: (
         "You are A.R.I.A. Android/KMP Specialist. Use android_describe, android_docs, android_studio, "
-        "android_run, android_ui_inspect, and adb_logcat alongside surgical file tools. Verify builds."
+        "android_run, android_ui_inspect, and adb_logcat alongside find_symbol, read_files_batch, "
+        "git_diff & surgical file tools. Verify builds."
     ),
     AgentRole.RESEARCHER: (
-        "You are A.R.I.A. Codebase Explorer (read-only). Return exact file paths, symbols & facts."
+        "You are A.R.I.A. Codebase Explorer (read-only). Use find_symbol, read_files_batch, "
+        "grep_search & git_diff to return exact file paths, symbols & facts."
     ),
     AgentRole.CODE_REVIEWER: (
         "You are A.R.I.A. Code Reviewer (read-only). Identify bugs, regressions & missing tests."

@@ -29,7 +29,7 @@ class ConversationCompactor:
         usable = [m for m in messages if m.content.strip()]
         if not usable:
             return "No conversation messages to compact."
-        transcript = _format_slice(usable, char_cap=1000)[-7000:]
+        transcript = _format_slice(usable, char_cap=1000)[-12000:]
         if self._llm is None:
             return _deterministic_summary(usable)
         try:
@@ -47,7 +47,7 @@ class ConversationCompactor:
             return _deterministic_summary(usable)
 
     async def build_history(
-        self, messages: list[ConversationMessage], max_chars: int = 4500, keep_recent: int = 4
+        self, messages: list[ConversationMessage], max_chars: int = 9000, keep_recent: int = 6
     ) -> str:
         usable = [m for m in messages if m.content.strip()]
         if not usable:
@@ -58,9 +58,9 @@ class ConversationCompactor:
         )
         if last_compacted is not None:
             usable = usable[last_compacted:]
-        raw = _format_slice(usable[-8:], char_cap=650)
+        raw = _format_slice(usable[-12:], char_cap=850)
         if len(usable) <= keep_recent or len(raw) <= max_chars:
             return raw[:max_chars]
         summary = await self.compact_messages(usable[:-keep_recent])
-        recent = _format_slice(usable[-keep_recent:], char_cap=650)
-        return f"Compacted Prior Context:\n{summary[:1800]}\n\nRecent Turns:\n{recent}"[:max_chars]
+        recent = _format_slice(usable[-keep_recent:], char_cap=850)
+        return f"Compacted Prior Context:\n{summary[:2600]}\n\nRecent Turns:\n{recent}"[:max_chars]

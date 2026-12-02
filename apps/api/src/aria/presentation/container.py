@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from aria.application.context.context_engine import ContextEngine
+from aria.application.context.context_engine import ContextEngine, resolve_context_budget
 from aria.application.orchestration.langgraph_engine import LangGraphOrchestrator
 from aria.application.orchestration.strategies import OrchestrationStrategy
 from aria.application.quality.quality_gate import QualityGateService
@@ -110,7 +110,9 @@ class AppContainer:
             protected_branches=privacy.protected_branches if privacy.enabled else frozenset(),
         )
 
-        self.context_engine = ContextEngine(self.memory_repo)
+        self.context_engine = ContextEngine(
+            self.memory_repo, default_budget_chars=resolve_context_budget(privacy.strict_local_only)
+        )
         self.compactor = ConversationCompactor(self.llm_router)
         self.strategy = OrchestrationStrategy(self.llm_router)
         self.quality_gate = QualityGateService(self.verifier, self.worktrees, self.llm_router)

@@ -9,6 +9,7 @@ from aria.domain.agent_tools import LLMMessage, ToolResult
 from aria.domain.entities import AgentCapabilities, AgentRole, AgentTaskResult
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ApprovalCallback, MCPPort, ToolLLMRouterPort
+from aria.infrastructure.agent.message_pruner import prune_tool_history
 from aria.infrastructure.agent.prompts import ROLE_PROMPTS, flush_delta_buffer
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.tools.tool_registry import ToolBelt
@@ -119,7 +120,10 @@ class NativeCodingAgent:
                     await flush_delta_buffer(buf, mission_id, role, on_event)
 
             resp = await self._llm.complete_with_tools(
-                messages, belt.specs(), role, on_delta=_on_delta if allow_subagents else None
+                prune_tool_history(messages),
+                belt.specs(),
+                role,
+                on_delta=_on_delta if allow_subagents else None,
             )
             await flush_delta_buffer(buf, mission_id, role, on_event)
             total_in += resp.tokens_in

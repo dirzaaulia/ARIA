@@ -24,3 +24,6 @@ class MissionGraphState(TypedDict):
     verify_feedback: str
     review_notes: str
     execution_applied: bool
+    swarm_brief: NotRequired[str]
+    review_retries: NotRequired[int]
+    review_needs_fix: NotRequired[bool]

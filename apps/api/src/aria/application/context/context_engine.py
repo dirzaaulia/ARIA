@@ -10,6 +10,11 @@ from aria.domain.ports import MemoryStorePort
 _RULE_FILES = ("AGENTS.md", "ARIA.md", "CLAUDE.md", ".cursorrules")
 
 
+def resolve_context_budget(strict_local_only: bool = False) -> int:
+    """Use compact 18K budget for strict local models, or high-capacity 42K for cloud models."""
+    return 18000 if strict_local_only else 42000
+
+
 def build_repo_map(
     repo_root: Path, max_files: int = 55, max_chars: int = 6000, objective: str = ""
 ) -> str:
@@ -21,7 +26,7 @@ class ContextEngine:
     """Assembles bounded, inspectable context per agent role instead of context flooding."""
 
     def __init__(
-        self, memory_store: MemoryStorePort | None = None, default_budget_chars: int = 18000
+        self, memory_store: MemoryStorePort | None = None, default_budget_chars: int = 36000
     ) -> None:
         self._memory = memory_store
         self._budget_chars = default_budget_chars
@@ -46,7 +51,10 @@ class ContextEngine:
                 txt = p.read_text(encoding="utf-8", errors="ignore")[:2400]
                 sections.append(f"## Project Rules ({rule_name})\n{txt}")
 
-        repo_map = build_ranked_repo_map(worktree_path, objective=objective)
+        map_files, map_chars = (80, 9500) if budget >= 30000 else (55, 6000)
+        repo_map = build_ranked_repo_map(
+            worktree_path, max_files=map_files, max_chars=map_chars, objective=objective
+        )
         if repo_map:
             sections.append(f"## Ranked Repository Map\n{repo_map}")
 
@@ -71,12 +79,12 @@ class ContextEngine:
                 if (
                     candidate.is_relative_to(root)
                     and candidate.is_file()
-                    and candidate.stat().st_size < 40_000
+                    and candidate.stat().st_size < 60_000
                 ):
                     attached_files.append(clean)
-                    snippet = candidate.read_text(encoding="utf-8", errors="ignore")[:3000]
+                    snippet = candidate.read_text(encoding="utf-8", errors="ignore")[:4500]
                     sections.append(f"## Relevant File ({clean})\n{snippet}")
-                    if len(attached_files) >= 4:
+                    if len(attached_files) >= 6:
                         break
 
         combined = redact_secrets("\n\n".join(sections))
