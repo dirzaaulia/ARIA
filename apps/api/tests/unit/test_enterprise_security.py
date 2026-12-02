@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from aria.application.context.context_engine import ContextEngine
@@ -143,6 +144,18 @@ async def test_db_backed_sessions_survive_restart_and_rate_limit(tmp_path: Path)
         login = c1.post("/api/auth/session", json={"token": "top-secret-tok"})
         assert login.status_code == 200
         cookie_val = login.cookies["aria_session"]
+        # Ticket-based WebSocket auth (browser/Direct Local cross-origin flow)
+        wt = c1.post("/api/auth/ws-ticket", headers={"Authorization": "Bearer top-secret-tok"})
+        assert wt.status_code == 200
+        ticket = wt.json()["ticket"]
+        c1.cookies.clear()
+        with c1.websocket_connect(f"/api/ws/events?ticket={ticket}"):
+            pass
+        with (
+            pytest.raises(WebSocketDisconnect),
+            c1.websocket_connect(f"/api/ws/events?ticket={ticket}"),
+        ):
+            pass
 
     db2 = DatabaseManager(cfg)
     await db2.startup()

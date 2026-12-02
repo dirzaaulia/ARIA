@@ -11,6 +11,7 @@ from aria.presentation.container import AppContainer
 from aria.presentation.schemas import ApprovalDecisionRequest, QualifyModelRequest
 
 router = APIRouter(prefix="/api", tags=["Control Plane Ops"])
+ws_router = APIRouter(prefix="/api", tags=["WebSocket"])
 
 
 def _container(req: Request) -> AppContainer:
@@ -172,7 +173,7 @@ async def issue_ws_ticket() -> dict[str, Any]:
     return {"ticket": ws_ticket_store.issue(), "expires_in": 30}
 
 
-@router.websocket("/ws/events")
+@ws_router.websocket("/ws/events")
 async def websocket_events(websocket: WebSocket) -> None:
     if not await verify_ws_token(websocket):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
