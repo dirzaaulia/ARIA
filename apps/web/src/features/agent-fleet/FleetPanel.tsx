@@ -7,6 +7,7 @@ import { ariaApi } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
 import { AcpProfilePoolSection } from "./AcpProfilePoolSection";
 import { ModelRegistrySection } from "./ModelRegistrySection";
+import { SchedulesSection } from "./SchedulesSection";
 
 export function FleetPanel() {
   const [selectedMcp, setSelectedMcp] = useState<string | null>(null);
@@ -141,6 +142,8 @@ export function FleetPanel() {
       <AcpProfilePoolSection />
 
       <ModelRegistrySection />
+
+      <SchedulesSection />
 
       <section className="p-4 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">

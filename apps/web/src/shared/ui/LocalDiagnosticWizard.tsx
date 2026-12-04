@@ -6,6 +6,7 @@ import { ariaApi, getApiToken, isLocalDirectMode, setApiBaseUrl, setApiToken } f
 import type { SystemDiagnosis } from "@/shared/api/types";
 import { DiagChecklist } from "./DiagChecklist";
 import { setPreferRemoteHost } from "./useAutoLocalDiagnosis";
+import { WirelessPhoneWizard } from "./WirelessPhoneWizard";
 
 const LOCAL_URL = "http://127.0.0.1:8765";
 
@@ -224,6 +225,7 @@ export function LocalDiagnosticWizard({
 
             {errMsg && <div className="text-[11px] font-mono text-rose-300">{errMsg}</div>}
             {diag && <DiagChecklist diag={diag} onCopy={copyText} />}
+            <WirelessPhoneWizard />
 
             <div className="flex justify-end pt-1">
               <button

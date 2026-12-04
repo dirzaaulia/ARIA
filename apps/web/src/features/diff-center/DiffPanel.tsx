@@ -2,7 +2,7 @@
 
 import Editor, { DiffEditor } from "@monaco-editor/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Code2, FileDiff, Save, Trash2 } from "lucide-react";
+import { Check, Code2, FileDiff, GitPullRequest, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useControlStore } from "@/entities/control-plane/store";
 import { ariaApi } from "@/shared/api/client";
@@ -74,6 +74,12 @@ export function DiffPanel() {
     },
   });
 
+  const prMut = useMutation({
+    mutationFn: () => ariaApi.createGitHubPR(activeConversationId!, commitMsg),
+    onSuccess: (res) => alert(`PR created: ${res.pr_url}`),
+    onError: (err) => alert(err instanceof Error ? err.message : "Failed to create PR"),
+  });
+
   const files = diffData?.files ?? [];
   const activeDiff = diffData?.active_diff ?? null;
 
@@ -127,6 +133,13 @@ export function DiffPanel() {
               className="px-2.5 py-1 rounded bg-white text-black text-xs font-semibold hover:bg-zinc-200 flex items-center gap-1 cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" /> Merge
+            </button>
+            <button
+              onClick={() => prMut.mutate()}
+              disabled={prMut.isPending}
+              className="px-2.5 py-1 rounded bg-emerald-600 text-black text-xs font-semibold hover:bg-emerald-500 flex items-center gap-1 cursor-pointer"
+            >
+              <GitPullRequest className="w-3.5 h-3.5" /> {prMut.isPending ? "PR..." : "Create PR"}
             </button>
             <button
               onClick={() => discardMut.mutate()}

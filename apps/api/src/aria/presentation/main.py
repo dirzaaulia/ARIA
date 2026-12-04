@@ -23,11 +23,14 @@ from aria.presentation.middleware import (
 )
 from aria.presentation.routers import (
     acp_profiles,
+    android_ops,
     auth_routes,
     conversations,
+    github_pr,
     missions,
     ops,
     passkey_routes,
+    schedules,
     system_diag,
     voice,
     workspaces,
@@ -92,6 +95,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         workspaces.router,
         ops.router,
         acp_profiles.router,
+        android_ops.router,
+        github_pr.router,
+        schedules.router,
         system_diag.router,
         voice.router,
     ):

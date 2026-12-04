@@ -14,6 +14,7 @@ from aria.application.quality.quality_gate import QualityGateService
 from aria.application.services.compaction import ConversationCompactor
 from aria.application.services.conversation_service import ConversationService
 from aria.application.services.mission_service import MissionService
+from aria.application.services.scheduler_service import SchedulerService
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.work_privacy import is_local_database_url
 from aria.infrastructure.acp.antigravity_adapter import AntigravityACPAdapter
@@ -91,6 +92,9 @@ class AppContainer:
         self.acp_profile_repo = PostgresACPProfileRepo(self.db.session_factory)
         self.auth_session_repo = AuthSessionRepo(self.db.session_factory)
         self.webauthn_repo = WebAuthnRepo(self.db.session_factory)
+        from aria.infrastructure.persistence.schedule_repo import ScheduleRepo
+
+        self.schedule_repo = ScheduleRepo(self.db.session_factory)
         self.telemetry = OTelPostgresRecorder(self.db.session_factory)
         self.event_bus = LiveEventBus(self.mission_repo)
 
@@ -120,6 +124,7 @@ class AppContainer:
         self.quality_gate = QualityGateService(self.verifier, self.worktrees, self.llm_router)
         self.mission_service: MissionService | None = None
         self.conversation_service: ConversationService | None = None
+        self.scheduler_service: SchedulerService | None = None
 
     async def startup(self) -> None:
         privacy = self.settings.build_work_privacy_config()
@@ -170,6 +175,10 @@ class AppContainer:
         session_auth_store.attach_repo(self.auth_session_repo)
         await self.auth_session_repo.prune_expired(datetime.now(UTC))
         await self.mission_service.reconcile_orphaned_missions()
+        self.scheduler_service = SchedulerService(
+            self.schedule_repo, self.workspace_repo, self.mission_service
+        )
+        await self.scheduler_service.start()
         self.model_maintenance.start()
         if self.settings.api_token:
             code = session_auth_store.issue_magic_code()
@@ -180,6 +189,8 @@ class AppContainer:
         from aria.presentation.auth import session_auth_store
 
         session_auth_store.detach_repo(self.auth_session_repo)
+        if self.scheduler_service is not None:
+            await self.scheduler_service.stop()
         await self.model_maintenance.stop()
         await self.acp_gateway.shutdown()
         if self.mission_service is not None:

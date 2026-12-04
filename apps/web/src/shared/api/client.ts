@@ -1,4 +1,5 @@
 import { getApiToken, isLocalDirectMode, req, resolveApiUrl } from "./http";
+import { ariaOpsApi } from "./opsClient";
 import {
   type AuthStatusResponse,
   type PasskeyItem,
@@ -219,4 +220,5 @@ export const ariaApi = {
     req<OtelSpan[]>(`/api/observability/spans${missionId ? `?mission_id=${missionId}` : ""}`),
   searchMemory: (workspaceId: string, q: string) =>
     req<MemoryHit[]>(`/api/workspaces/${workspaceId}/memory?q=${encodeURIComponent(q)}`),
+  ...ariaOpsApi,
 };

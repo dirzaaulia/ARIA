@@ -9,12 +9,14 @@ from aria.domain.entities import AgentRole, ApprovalRequest
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ApprovalCallback, MCPPort
 from aria.infrastructure.tools.android_tools import ANDROID_TOOL_SPECS, execute_android_tool
+from aria.infrastructure.tools.browser_tools import BROWSER_TOOL_SPECS, execute_browser_tool
 from aria.infrastructure.tools.git_ast_tools import GIT_AST_TOOL_SPECS, execute_git_ast_tool
 from aria.infrastructure.tools.web_tools import WEB_TOOL_SPECS, execute_web_tool
 from aria.infrastructure.tools.workspace_tools import WORKSPACE_TOOL_SPECS, execute_workspace_tool
 
 _READ_ONLY_ROLES = frozenset({AgentRole.RESEARCHER, AgentRole.CODE_REVIEWER, AgentRole.SECURITY_REVIEWER})
 _ANDROID_NAMES = frozenset(s.name for s in ANDROID_TOOL_SPECS)
+_BROWSER_NAMES = frozenset(s.name for s in BROWSER_TOOL_SPECS)
 _WORKSPACE_NAMES = frozenset(s.name for s in WORKSPACE_TOOL_SPECS)
 _GIT_AST_NAMES = frozenset(s.name for s in GIT_AST_TOOL_SPECS)
 _WEB_NAMES = frozenset(s.name for s in WEB_TOOL_SPECS)
@@ -100,7 +102,7 @@ class ToolBelt:
 
     def specs(self) -> list[ToolSpec]:
         ro_only = self._role in _READ_ONLY_ROLES
-        web = WEB_TOOL_SPECS if self._allow_web else ()
+        web = (*WEB_TOOL_SPECS, *BROWSER_TOOL_SPECS) if self._allow_web else ()
         all_base = (*WORKSPACE_TOOL_SPECS, *GIT_AST_TOOL_SPECS, *ANDROID_TOOL_SPECS, *web)
         base = [s for s in all_base if not ro_only or s.read_only]
         if self._mcp is not None:
@@ -148,6 +150,8 @@ class ToolBelt:
                 )
             elif call.name in _WEB_NAMES and self._allow_web:
                 out = await execute_web_tool(call.name, call.arguments)
+            elif call.name in _BROWSER_NAMES and self._allow_web:
+                out = await execute_browser_tool(call.name, call.arguments, self._cwd)
             elif call.name == "ask_user":
                 q = str(call.arguments["question"])
                 reason = str(call.arguments.get("reason", ""))
