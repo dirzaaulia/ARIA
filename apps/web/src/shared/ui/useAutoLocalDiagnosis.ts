@@ -49,6 +49,15 @@ export function useAutoLocalDiagnosis({
     const host = (hostnameOverride ?? window.location.hostname).toLowerCase();
     const isRemoteOrigin = host !== "127.0.0.1" && host !== "localhost";
 
+    if (isRemoteOrigin) {
+      // Heal stale 127.0.0.1:8765 left by earlier auto-switch when no local token is present.
+      if (isLocalDirectMode() && !getApiToken()) {
+        setApiBaseUrl("");
+        connRef.current();
+      }
+      return;
+    }
+
     const run = async () => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 1500);
@@ -57,15 +66,10 @@ export function useAutoLocalDiagnosis({
         clearTimeout(timer);
         if (!res.ok) throw new Error("offline");
 
-        if (isRemoteOrigin && !isLocalDirectMode()) {
-          setApiBaseUrl(LOCAL_URL);
-          connRef.current();
-        }
-
         const tok = getApiToken();
-        const diagUrl = isRemoteOrigin || isLocalDirectMode() ? `${LOCAL_URL}/api/system/diagnose` : "/api/system/diagnose";
+        const diagUrl = isLocalDirectMode() ? `${LOCAL_URL}/api/system/diagnose` : "/api/system/diagnose";
         const diagRes = await fetch(diagUrl, {
-          credentials: isRemoteOrigin || isLocalDirectMode() ? "omit" : "include",
+          credentials: isLocalDirectMode() ? "omit" : "include",
           headers: tok ? { Authorization: `Bearer ${tok}` } : {},
         });
         if (!diagRes.ok) {

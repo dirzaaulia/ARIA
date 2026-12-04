@@ -1,10 +1,11 @@
 "use client";
 
-import { Fingerprint, KeyRound, X } from "lucide-react";
+import { Fingerprint, Globe, KeyRound, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { ariaApi, getApiToken, isLocalDirectMode, setApiToken } from "@/shared/api/client";
+import { ariaApi, getApiToken, isLocalDirectMode, setApiBaseUrl, setApiToken } from "@/shared/api/client";
 import { isWebAuthnSupported, type PasskeyItem } from "@/shared/api/webauthn";
 import { PasskeyManagerSection } from "./PasskeyManagerSection";
+import { setPreferRemoteHost } from "./useAutoLocalDiagnosis";
 
 interface Props {
   open: boolean;
@@ -86,7 +87,7 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-200">
             <KeyRound className="w-4 h-4 text-amber-400" />
-            <span>API Access Token</span>
+            <span>Sign in to A.R.I.A.</span>
           </div>
           <button
             type="button"
@@ -99,9 +100,26 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
         </div>
 
         <p className="text-xs text-zinc-400">
-          Owner-only access. Sign in once with your Passkey (FaceID / TouchID / Windows Hello) or{" "}
-          <code>ARIA_API_TOKEN</code> (30-day session).
+          {isLocalDirectMode()
+            ? "Connected to This Computer (127.0.0.1:8765). Sign in with your local token or switch back to Cloud."
+            : "Owner-only access. Sign in with your Passkey (FaceID / TouchID / Windows Hello) or token (30-day session)."}
         </p>
+
+        {isLocalDirectMode() && (
+          <button
+            type="button"
+            onClick={() => {
+              setPreferRemoteHost(true);
+              setApiBaseUrl("");
+              onSaved();
+              onClose();
+            }}
+            className="w-full py-2 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Globe className="w-4 h-4" />
+            Switch to Cloud (Auto Sign-In)
+          </button>
+        )}
 
         {passkeyEnabled && isWebAuthnSupported() && (
           <button

@@ -109,10 +109,10 @@ export function HostTargetSwitcher({
         ) : (
           <Globe className="w-3 h-3 text-zinc-400" />
         )}
-        <span>{localActive ? "This Machine" : "Cloud 24/7"}</span>
+        <span>{localActive ? "This Computer" : "Cloud 24/7"}</span>
         {!localActive && localDetected && (
           <span
-            title="Local runner detected on 127.0.0.1:8765"
+            title="This computer is also ready for local private work"
             className="w-1.5 h-1.5 rounded-full bg-emerald-400"
           />
         )}
@@ -124,7 +124,8 @@ export function HostTargetSwitcher({
           <div className="flex items-start gap-2 text-[10px] font-mono text-emerald-200/90 bg-emerald-950/30 border border-emerald-900/50 rounded p-2">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
             <span>
-              Direct Local connects straight to 127.0.0.1:8765 — zero office code touches the remote server.
+              Cloud 24/7 runs on your server and signs in automatically. Use &quot;This Computer&quot; only
+              for private office repos on this laptop or Mac.
             </span>
           </div>
 
@@ -136,7 +137,7 @@ export function HostTargetSwitcher({
               className="flex-1 px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-black font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
             >
               <Laptop className="w-3.5 h-3.5" />
-              {probing ? "Checking..." : "Connect This Machine"}
+              {probing ? "Connecting..." : "Use This Computer"}
             </button>
             {localActive && (
               <button
@@ -144,7 +145,7 @@ export function HostTargetSwitcher({
                 onClick={switchRemote}
                 className="px-2.5 py-1.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 cursor-pointer"
               >
-                Use Remote
+                Use Cloud (24/7)
               </button>
             )}
           </div>
@@ -157,7 +158,7 @@ export function HostTargetSwitcher({
             }}
             className="w-full px-2.5 py-1.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-mono text-sky-300 inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <Activity className="w-3.5 h-3.5" /> Auto-Diagnosis &amp; Setup Wizard
+            <Activity className="w-3.5 h-3.5" /> Check Computer Setup
           </button>
         </div>
       )}
