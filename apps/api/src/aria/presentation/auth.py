@@ -9,6 +9,7 @@ from fastapi.requests import HTTPConnection
 
 from aria.infrastructure.config.settings import Settings
 from aria.presentation.auth_sessions import SessionAuthStore, is_trusted_proxy_ip
+from aria.presentation.cf_access import verify_cf_access_jwt
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 SESSION_COOKIE_NAME = "aria_session"
@@ -66,13 +67,20 @@ def _resolve_settings(request_or_ws: HTTPConnection) -> Settings:
 
 def _matches_trusted_identity(settings: Settings, client_host: str | None, headers: dict[str, str]) -> bool:
     allowed = {e.strip().lower() for e in settings.trusted_proxy_emails.split(",") if e.strip()}
-    if not allowed or not is_trusted_proxy_ip(client_host):
+    if not allowed:
         return False
-    lower_hdrs = {k.lower(): v.strip().lower() for k, v in headers.items()}
-    identity = lower_hdrs.get("tailscale-user-login") or lower_hdrs.get(
-        "cf-access-authenticated-user-email", ""
-    )
-    return bool(identity) and identity in allowed
+    lower_hdrs = {k.lower(): v.strip() for k, v in headers.items()}
+    if (
+        settings.cf_access_team_domain
+        and settings.cf_access_aud
+        and (jwt_tok := lower_hdrs.get("cf-access-jwt-assertion", ""))
+        and verify_cf_access_jwt(jwt_tok, settings.cf_access_team_domain, settings.cf_access_aud, allowed)
+    ):
+        return True
+    if not is_trusted_proxy_ip(client_host):
+        return False
+    ts_user = lower_hdrs.get("tailscale-user-login", "").lower()
+    return bool(ts_user) and ts_user in allowed
 
 
 async def verify_api_token(request: HTTPConnection) -> None:

@@ -1,8 +1,10 @@
 "use client";
 
-import { KeyRound, X } from "lucide-react";
-import { useState } from "react";
+import { Fingerprint, KeyRound, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { ariaApi, getApiToken, isLocalDirectMode, setApiToken } from "@/shared/api/client";
+import { isWebAuthnSupported, type PasskeyItem } from "@/shared/api/webauthn";
+import { PasskeyManagerSection } from "./PasskeyManagerSection";
 
 interface Props {
   open: boolean;
@@ -14,8 +16,47 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
   const [token, setToken] = useState(() => getApiToken());
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [passkeyEnabled, setPasskeyEnabled] = useState(false);
+  const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const st = await ariaApi.authStatus();
+      setAuthenticated(st.authenticated);
+      setPasskeyEnabled(st.passkey_enabled);
+      if (st.authenticated) {
+        const list = await ariaApi.listPasskeys().catch(() => []);
+        setPasskeys(list);
+      } else {
+        setPasskeys([]);
+      }
+    } catch {
+      setAuthenticated(false);
+      setPasskeyEnabled(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) void refreshStatus();
+  }, [open, refreshStatus]);
 
   if (!open) return null;
+
+  const handlePasskeyLogin = async () => {
+    setErr("");
+    setBusy(true);
+    try {
+      await ariaApi.loginWithPasskey();
+      setApiToken("");
+      onSaved();
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Passkey sign-in failed");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,8 +99,21 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
         </div>
 
         <p className="text-xs text-zinc-400">
-          Required when connecting remotely (e.g. Tailscale Serve) or when <code>ARIA_API_TOKEN</code> is enabled.
+          Owner-only access. Sign in once with your Passkey (FaceID / TouchID / Windows Hello) or{" "}
+          <code>ARIA_API_TOKEN</code> (30-day session).
         </p>
+
+        {passkeyEnabled && isWebAuthnSupported() && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handlePasskeyLogin()}
+            className="w-full py-2 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            <Fingerprint className="w-4 h-4" />
+            {busy ? "Verifying Passkey..." : "Sign in with Passkey"}
+          </button>
+        )}
 
         <input
           type="password"
@@ -68,6 +122,14 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
           placeholder="Paste ARIA_API_TOKEN..."
           className="w-full px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs font-mono text-zinc-100 focus:outline-none focus:border-zinc-600"
         />
+
+        {authenticated && (
+          <PasskeyManagerSection
+            passkeys={passkeys}
+            onChanged={() => void refreshStatus()}
+            onError={setErr}
+          />
+        )}
 
         <div className="flex items-center justify-between pt-1">
           <button

@@ -1,19 +1,28 @@
-"""Zero-clone standalone CLI (`aria start --work`, `aria login`, `aria doctor`)."""
+"""Zero-clone standalone CLI (`aria start --work`, `aria open`, `aria login`, `aria doctor`)."""
 
 import argparse
 import asyncio
 import os
-import secrets
-import socket
 import subprocess
 import sys
 import threading
 import time
 import webbrowser
-from pathlib import Path
 
 import uvicorn
 
+from aria.cli_env import (
+    build_pair_url as build_pair_url,
+)
+from aria.cli_env import (
+    cmd_open,
+    home_aria_dir,
+    parse_env_file,
+    probe_tcp,
+)
+from aria.cli_env import (
+    ensure_local_env as ensure_local_env,
+)
 from aria.doctor import run_doctor
 from aria.infrastructure.acp.antigravity_adapter import resolve_agy_binary
 from aria.infrastructure.config.settings import get_settings
@@ -24,67 +33,13 @@ from aria.service_manager import (
     uninstall_background_service,
 )
 
-
-def _home_aria_dir() -> Path:
-    d = Path.home() / ".aria"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def _parse_env_file(path: Path) -> dict[str, str]:
-    out: dict[str, str] = {}
-    if not path.is_file():
-        return out
-    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        s = line.strip()
-        if not s or s.startswith("#") or "=" not in s:
-            continue
-        k, v = s.split("=", 1)
-        out[k.strip()] = v.strip().strip('"').strip("'")
-    return out
-
-
-def ensure_local_env(aria_dir: Path | None = None) -> tuple[Path, str]:
-    root = aria_dir or _home_aria_dir()
-    root.mkdir(parents=True, exist_ok=True)
-    env_file = root / "local.env"
-    parsed = _parse_env_file(env_file)
-    token = parsed.get("ARIA_API_TOKEN") or os.environ.get("ARIA_API_TOKEN", "")
-    if not token:
-        token = secrets.token_urlsafe(24)
-        lines = [
-            "# A.R.I.A. standalone local runner configuration (zero-clone mode)",
-            f"ARIA_API_TOKEN={token}",
-            "# Optional $0 keys (Ollama local is auto-detected at 127.0.0.1:11434):",
-            "# GROQ_API_KEY=",
-            "# SAMBANOVA_API_KEY=",
-        ]
-        existing = env_file.read_text(encoding="utf-8", errors="ignore") if env_file.is_file() else ""
-        prefix = f"{existing.rstrip()}\n" if existing.strip() else ""
-        env_file.write_text(prefix + "\n".join(lines) + "\n", encoding="utf-8")
-        if sys.platform != "win32":
-            os.chmod(env_file, 0o600)
-    return env_file, token
-
-
-def build_pair_url(web_url: str, port: int, token: str) -> str:
-    base = web_url.rstrip("/")
-    local = f"http://127.0.0.1:{port}"
-    return f"{base}/#local={local}&token={token}" if token else f"{base}/#local={local}"
-
-
-def _probe_tcp(host: str, port: int, timeout_s: float = 0.25) -> bool:
-    try:
-        with socket.create_connection((host, port), timeout=timeout_s):
-            return True
-    except OSError:
-        return False
+_probe_tcp = probe_tcp
 
 
 def _configure_start_env(args: argparse.Namespace) -> tuple[str, str, int, str]:
-    aria_dir = _home_aria_dir()
+    aria_dir = home_aria_dir()
     env_file, token = ensure_local_env(aria_dir)
-    for k, v in _parse_env_file(env_file).items():
+    for k, v in parse_env_file(env_file).items():
         if v:
             os.environ.setdefault(k, v)
     os.environ["ARIA_API_TOKEN"] = token
@@ -200,6 +155,15 @@ def main(argv: list[str] | None = None) -> int:
     p_svc.add_argument("--port", type=int, default=8765)
     p_svc.add_argument("--web-url", default="https://aria.dirzaaulia.com")
 
+    p_open = sub.add_parser("open", help="Open Web UI paired directly to your local runner")
+    open_mode = p_open.add_mutually_exclusive_group()
+    open_mode.add_argument("--work", action="store_true")
+    open_mode.add_argument("--strict-offline", action="store_true")
+    open_mode.add_argument("--personal", action="store_true")
+    p_open.add_argument("--port", type=int, default=8765)
+    p_open.add_argument("--web-url", default="https://aria.dirzaaulia.com")
+    p_open.add_argument("--start", action="store_true", help="Start local runner if offline")
+
     sub.add_parser("doctor", help="Check local CLI, database, and toolchain health")
     p_login = sub.add_parser("login", help="Sign in to an Antigravity ACP profile")
     p_login.add_argument("--app-data-dir", default="antigravity-cli")
@@ -208,13 +172,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.cmd == "start":
         return _cmd_start(args)
+    if args.cmd == "open":
+        return cmd_open(args)
     if args.cmd == "service":
         return _cmd_service(args)
     if args.cmd == "doctor":
         return asyncio.run(run_doctor())
     if args.cmd == "login":
         return _cmd_login(args)
-    aria_dir = _home_aria_dir()
+    aria_dir = home_aria_dir()
     print(f"Config: {aria_dir / 'local.env'}")
     print(f"SQLite: {aria_dir / 'aria.db'}")
     return 0

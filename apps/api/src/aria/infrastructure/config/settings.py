@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     api_token: str = ""
     require_auth_on_remote: bool = True
     trusted_proxy_emails: str = ""
+    cf_access_team_domain: str = ""
+    cf_access_aud: str = ""
+    passkey_rp_name: str = "A.R.I.A. Control Plane"
+    passkey_max_credentials: int = 8
+    session_ttl_days: int = 30
     public_url: str = ""
     cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000,https://aria.dirzaaulia.com"
     worktree_folder_name: str = ".aria-worktrees"

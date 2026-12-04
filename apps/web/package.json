@@ -28,7 +28,8 @@
     "zustand": "^5.0.3"
   },
   "overrides": {
-    "postcss": ">=8.5.23"
+    "postcss": ">=8.5.23",
+    "dompurify": ">=3.4.19"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.9",

@@ -66,7 +66,11 @@ def is_heavy_endpoint(path: str) -> bool:
 
 
 def is_auth_login_endpoint(method: str, path: str) -> bool:
-    return method.upper() == "POST" and path == "/api/auth/session"
+    return method.upper() == "POST" and path in {
+        "/api/auth/session",
+        "/api/auth/passkeys/login/options",
+        "/api/auth/passkeys/login/verify",
+    }
 
 
 def apply_security_headers(response: Response) -> Response:

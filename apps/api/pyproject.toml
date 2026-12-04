@@ -26,6 +26,7 @@ dependencies = [
     "aiosqlite>=0.20.0",
     "langgraph-checkpoint-sqlite>=2.0.0",
     "edge-tts>=7.3.1",
+    "webauthn>=2.2.0",
 ]
 
 [project.scripts]

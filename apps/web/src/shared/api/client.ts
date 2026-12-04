@@ -1,4 +1,10 @@
 import { getApiToken, isLocalDirectMode, req, resolveApiUrl } from "./http";
+import {
+  type AuthStatusResponse,
+  type PasskeyItem,
+  performPasskeyLogin,
+  performPasskeyRegister,
+} from "./webauthn";
 import type {
   AcpProfileItem,
   AgentFleetResponse,
@@ -196,6 +202,12 @@ export const ariaApi = {
       method: "POST",
       body: JSON.stringify(opts),
     }),
+  authStatus: () => req<AuthStatusResponse>("/api/auth/status"),
+  listPasskeys: () => req<PasskeyItem[]>("/api/auth/passkeys"),
+  loginWithPasskey: () => performPasskeyLogin(),
+  registerPasskey: (label: string) => performPasskeyRegister(label),
+  deletePasskey: (credId: string) =>
+    req<{ deleted: boolean }>(`/api/auth/passkeys/${encodeURIComponent(credId)}`, { method: "DELETE" }),
   logoutSession: () =>
     req<{ authenticated: boolean }>("/api/auth/session", { method: "DELETE" }),
   issueWsTicket: () => req<{ ticket: string; expires_in: number }>("/api/auth/ws-ticket", { method: "POST" }),

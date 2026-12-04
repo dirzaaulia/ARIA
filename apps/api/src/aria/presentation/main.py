@@ -27,6 +27,7 @@ from aria.presentation.routers import (
     conversations,
     missions,
     ops,
+    passkey_routes,
     system_diag,
     voice,
     workspaces,
@@ -81,6 +82,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request_id_var.reset(token)
 
     app.include_router(auth_routes.router)
+    app.include_router(passkey_routes.public_router)
+    app.include_router(passkey_routes.protected_router)
     app.include_router(ops.ws_router)
     auth_deps = [Depends(verify_api_token)]
     for router in (

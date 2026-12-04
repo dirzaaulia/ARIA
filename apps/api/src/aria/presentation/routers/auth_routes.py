@@ -16,6 +16,22 @@ class SessionLoginRequest(BaseModel):
     magic_code: str = ""
 
 
+def set_session_cookie(request: Request, response: Response, sid: str, max_age_s: int = 2592000) -> None:
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=sid,
+        httponly=True,
+        secure=is_https,
+        samesite="lax",
+        max_age=max_age_s,
+        path="/",
+    )
+
+
 @router.post("/session")
 async def create_session(
     body: SessionLoginRequest, request: Request, response: Response
@@ -36,19 +52,7 @@ async def create_session(
         )
 
     sid = await session_auth_store.create_session_async()
-    is_https = (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").lower() == "https"
-    )
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=sid,
-        httponly=True,
-        secure=is_https,
-        samesite="lax",
-        max_age=604800,
-        path="/",
-    )
+    set_session_cookie(request, response, sid, max_age_s=max(1, settings.session_ttl_days) * 86400)
     return {"authenticated": True}
 
 

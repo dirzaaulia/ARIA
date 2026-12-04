@@ -39,4 +39,26 @@ describe("TokenPromptModal", () => {
     expect(window.localStorage.getItem("aria_api_token")).toBeNull();
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
+
+  it("renders Passkey login when enabled and Owner Passkeys manager only when authenticated", async () => {
+    vi.stubGlobal("PublicKeyCredential", function FakePKC() {});
+    Object.defineProperty(navigator, "credentials", {
+      value: { get: vi.fn(), create: vi.fn() },
+      configurable: true,
+    });
+    vi.spyOn(ariaApi, "authStatus").mockResolvedValue({
+      authenticated: true,
+      passkey_enabled: true,
+      passkey_count: 1,
+    });
+    vi.spyOn(ariaApi, "listPasskeys").mockResolvedValue([
+      { id: "c1", label: "Owner Pixel", created_at: "2026-12-04", last_used_at: null },
+    ]);
+
+    render(<TokenPromptModal open={true} onClose={vi.fn()} onSaved={vi.fn()} />);
+
+    expect(await screen.findByText("Sign in with Passkey")).toBeTruthy();
+    expect(await screen.findByText("Owner Pixel")).toBeTruthy();
+    expect(screen.getByText("Add Passkey")).toBeTruthy();
+  });
 });

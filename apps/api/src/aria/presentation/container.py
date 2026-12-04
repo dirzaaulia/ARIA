@@ -33,6 +33,7 @@ from aria.infrastructure.persistence.database import DatabaseManager
 from aria.infrastructure.persistence.mission_repo import PostgresMissionRepo
 from aria.infrastructure.persistence.model_registry_repo import PostgresModelRegistryRepo
 from aria.infrastructure.persistence.pgvector_memory import PgVectorMemoryRepo
+from aria.infrastructure.persistence.webauthn_repo import WebAuthnRepo
 from aria.infrastructure.persistence.workspace_repo import (
     PostgresApprovalRepo,
     PostgresWorkspaceRepo,
@@ -89,6 +90,7 @@ class AppContainer:
         self.model_registry_repo = PostgresModelRegistryRepo(self.db.session_factory)
         self.acp_profile_repo = PostgresACPProfileRepo(self.db.session_factory)
         self.auth_session_repo = AuthSessionRepo(self.db.session_factory)
+        self.webauthn_repo = WebAuthnRepo(self.db.session_factory)
         self.telemetry = OTelPostgresRecorder(self.db.session_factory)
         self.event_bus = LiveEventBus(self.mission_repo)
 

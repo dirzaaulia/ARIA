@@ -16,9 +16,9 @@ def hash_session_id(sid: str) -> str:
 
 
 class SessionAuthStore:
-    """Manages short-lived one-time magic codes and 7-day HttpOnly sessions."""
+    """Manages short-lived one-time magic codes and 30-day HttpOnly sessions."""
 
-    def __init__(self, session_ttl_s: float = 604800.0, magic_ttl_s: float = 300.0) -> None:
+    def __init__(self, session_ttl_s: float = 2592000.0, magic_ttl_s: float = 300.0) -> None:
         self._session_ttl = session_ttl_s
         self._magic_ttl = magic_ttl_s
         self._sessions: dict[str, float] = {}
