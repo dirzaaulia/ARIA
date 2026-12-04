@@ -3,10 +3,24 @@
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-HARD_BLOCKED_WORK_GATEWAYS: frozenset[str] = frozenset({"kilo", "opencode", "nous", "llm7"})
+HARD_BLOCKED_WORK_GATEWAYS: frozenset[str] = frozenset()
 STRICT_LOCAL_ONLY_GATEWAYS: frozenset[str] = frozenset({"ollama", "corporate"})
 DEFAULT_WORK_ALLOWED_PROVIDERS: frozenset[str] = frozenset(
-    {"ollama", "corporate", "groq", "sambanova", "cloudflare"}
+    {
+        "gemini",
+        "groq",
+        "openrouter",
+        "sambanova",
+        "nvidia",
+        "cloudflare",
+        "zai",
+        "kilo",
+        "opencode",
+        "nous",
+        "llm7",
+        "ollama",
+        "corporate",
+    }
 )
 DEFAULT_PROTECTED_BRANCHES: frozenset[str] = frozenset({"main", "master", "develop"})
 
@@ -49,9 +63,9 @@ def is_gateway_allowed(
     if not cfg.enabled:
         return True
     gw = normalize_gateway_id(gateway_id)
-    if is_stealth or gw in HARD_BLOCKED_WORK_GATEWAYS:
+    if gw in HARD_BLOCKED_WORK_GATEWAYS:
         return False
-    if cfg.strict_local_only and gw not in STRICT_LOCAL_ONLY_GATEWAYS:
+    if cfg.strict_local_only and (is_stealth or gw not in STRICT_LOCAL_ONLY_GATEWAYS):
         return False
     if gw not in cfg.allowed_providers:
         return False

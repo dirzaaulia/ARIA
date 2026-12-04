@@ -80,3 +80,8 @@ class SaveMemoryRequest(BaseModel):
 
 class QualifyModelRequest(BaseModel):
     registry_id: str = Field(..., min_length=1)
+
+
+class ToggleModelRequest(BaseModel):
+    registry_id: str = Field(..., min_length=1)
+    enabled: bool

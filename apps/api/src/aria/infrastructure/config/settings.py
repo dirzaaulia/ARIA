@@ -48,7 +48,9 @@ class Settings(BaseSettings):
     # Corporate Work Privacy Mode & local/whitelisted endpoints
     work_privacy_mode: bool = False
     work_strict_local_only: bool = False
-    allowed_providers: str = "ollama,corporate,groq,sambanova,cloudflare"
+    allowed_providers: str = (
+        "gemini,groq,openrouter,sambanova,nvidia,cloudflare,zai,kilo,opencode,nous,llm7,ollama,corporate"
+    )
     allowed_models: str = ""
     allowed_mcp_servers: str = ""
     allowed_workspace_roots: str = ""

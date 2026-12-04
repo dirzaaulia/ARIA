@@ -170,3 +170,14 @@ class PostgresModelRegistryRepo:
             row.last_verified = now
             row.updated_at = now
             await s.commit()
+
+    async def set_enabled(self, registry_id: str, enabled: bool) -> RegisteredModel | None:
+        now = datetime.now(UTC)
+        async with self._sf() as s:
+            row = await s.get(ModelRegistryModel, registry_id)
+            if row is None:
+                return None
+            row.status = ModelLifecycle.ACTIVE.value if enabled else ModelLifecycle.DISABLED.value
+            row.updated_at = now
+            await s.commit()
+            return _to_entity(row)

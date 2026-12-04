@@ -53,13 +53,39 @@ def rank_registry_models(
             continue
         eligible.append(m)
 
-    def _score(m: RegisteredModel) -> tuple[float, float, int]:
+    _gw_boost = {
+        "gemini": 30,
+        "groq": 25,
+        "openrouter": 15,
+        "sambanova": 12,
+        "nvidia": 12,
+        "cloudflare": 8,
+        "ollama": 6,
+    }
+    _smart_markers = (
+        "gemini-4",
+        "gemini-3.8",
+        "gemini-3",
+        "gpt-oss-120b",
+        "qwen3.8",
+        "qwen2.5-coder-32b",
+        "nemotron-3-ultra",
+        "deepseek",
+        "hermes-4-70b",
+    )
+
+    def _score(m: RegisteredModel) -> tuple[float, int, float, int]:
         primary = (
             m.category_scores.get("tool_calling", m.benchmark_score * 0.5)
             if require_tools
             else m.category_scores.get(cat, m.benchmark_score)
         )
-        return (primary, m.health_score, m.priority)
+        gw_score = _gw_boost.get(m.gateway, 0)
+        if m.trust_tier == ModelTrustTier.UNTRUSTED_STEALTH:
+            gw_score -= 20
+        if any(tag in m.model_id.lower() for tag in _smart_markers):
+            gw_score += 10
+        return (primary, gw_score, m.health_score, m.priority)
 
     eligible.sort(key=_score, reverse=True)
     return eligible

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from aria.domain.model_registry import ModelLifecycle, RegisteredModel
 from aria.presentation.auth import verify_ws_token, ws_ticket_store
 from aria.presentation.container import AppContainer
-from aria.presentation.schemas import ApprovalDecisionRequest, QualifyModelRequest
+from aria.presentation.schemas import ApprovalDecisionRequest, QualifyModelRequest, ToggleModelRequest
 
 router = APIRouter(prefix="/api", tags=["Control Plane Ops"])
 ws_router = APIRouter(prefix="/api", tags=["WebSocket"])
@@ -147,6 +147,15 @@ async def qualify_registered_model(body: QualifyModelRequest, request: Request) 
         raise HTTPException(status_code=404, detail=f"Model '{body.registry_id}' not found") from exc
     except (PermissionError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/agents/fleet/registry/toggle")
+async def toggle_registered_model(body: ToggleModelRequest, request: Request) -> dict[str, Any]:
+    c = _container(request)
+    updated = await c.model_registry_repo.set_enabled(body.registry_id, body.enabled)
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"Model '{body.registry_id}' not found")
+    return _serialize_model(updated)
 
 
 @router.get("/agents/mcp/{server_name}/tools")

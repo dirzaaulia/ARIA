@@ -87,7 +87,7 @@ def test_work_privacy_filters_router_candidates_and_prioritizes_ollama() -> None
         ),
     ]
     ranked = rank_registry_models(models, AgentRole.IMPLEMENTER, False, now, privacy=privacy)
-    assert [m.gateway for m in ranked] == ["groq"]
+    assert [m.gateway for m in ranked] == ["gemini", "groq", "llm7"]
 
     async def _gem(s: str, p: str, m: str) -> dict[str, object]:
         return {}
@@ -107,8 +107,8 @@ def test_work_privacy_filters_router_candidates_and_prioritizes_ollama() -> None
     )
     keys = [c[0] for c in cands]
     assert "ollama:qwen2.5-coder:7b" in keys
+    assert any(k.startswith("gemini") for k in keys)
     assert any(k.startswith("groq") for k in keys)
-    assert not any("gemini" in k or "openrouter" in k or "llm7" in k for k in keys)
 
 
 @pytest.mark.asyncio

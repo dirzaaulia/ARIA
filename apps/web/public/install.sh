@@ -28,6 +28,11 @@ uv tool install --upgrade "git+https://github.com/dirzaaulia/ARIA.git#subdirecto
 echo "[*] Registering auto-start background service..."
 aria service install "$MODE_FLAG" --port "$PORT" --web-url "$WEB_URL"
 
+for _ in $(seq 1 12); do
+  curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && break
+  sleep 0.5
+done
+
 if ! curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
   echo "[*] Starting local A.R.I.A. runner on 127.0.0.1:${PORT}..."
   nohup aria start "$MODE_FLAG" --port "$PORT" --web-url "$WEB_URL" >/dev/null 2>&1 &
@@ -36,6 +41,8 @@ if ! curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
     sleep 0.5
   done
 fi
+
+aria doctor || true
 
 TOKEN=""
 if [ -f "$HOME/.aria/local.env" ]; then
@@ -46,7 +53,7 @@ if [ -n "$TOKEN" ]; then
   PAIR_URL="${PAIR_URL}&token=${TOKEN}"
 fi
 
-echo "[OK] Ready! Open: $PAIR_URL"
+echo "[OK] Ready! Opening ${WEB_URL%/}/#local=http://127.0.0.1:${PORT}&token=[REDACTED]"
 if command -v open >/dev/null 2>&1; then
   open "$PAIR_URL" >/dev/null 2>&1 || true
 elif command -v xdg-open >/dev/null 2>&1; then

@@ -78,7 +78,7 @@ if [ ! -f "$ENV_FILE" ]; then
 ARIA_DATABASE_URL=postgresql://aria:aria_local_dev@127.0.0.1:${PG_PORT}/aria
 ARIA_AGY_APP_DATA_DIR=antigravity-cli
 ARIA_WORK_PRIVACY_MODE=${WORK_MODE}
-ARIA_ALLOWED_PROVIDERS=ollama,corporate,groq,sambanova,cloudflare
+ARIA_ALLOWED_PROVIDERS=gemini,groq,openrouter,sambanova,nvidia,cloudflare,zai,kilo,opencode,nous,llm7,ollama,corporate
 ARIA_PROTECTED_GIT_BRANCHES=main,master,develop
 ARIA_OLLAMA_BASE_URL=${OLLAMA_URL}
 ARIA_OLLAMA_MODELS=qwen2.5-coder:14b,qwen2.5-coder:7b

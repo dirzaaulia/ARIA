@@ -85,7 +85,8 @@ def _cmd_start(args: argparse.Namespace) -> int:
     print(f"  Database : {db_url}")
     print(f"  Config   : {env_file}")
     print(f"  Local API: http://127.0.0.1:{port}")
-    print(f"  Open UI  : {pair_url}")
+    redacted_url = f"{pair_url.split('token=')[0]}token=[REDACTED]" if "token=" in pair_url else pair_url
+    print(f"  Open UI  : {redacted_url}")
     if os.environ.get("ARIA_OLLAMA_BASE_URL"):
         print(f"  Ollama   : {os.environ['ARIA_OLLAMA_BASE_URL']} (offline $0 fallback ready)")
     print("=======================================================")

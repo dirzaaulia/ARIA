@@ -1,7 +1,13 @@
 import { req } from "./http";
 import type { AndroidDeviceItem, ScheduledMissionItem } from "./opsTypes";
+import type { RegisteredModelItem } from "./types";
 
 export const ariaOpsApi = {
+  toggleModel: (registryId: string, enabled: boolean) =>
+    req<RegisteredModelItem>("/api/agents/fleet/registry/toggle", {
+      method: "POST",
+      body: JSON.stringify({ registry_id: registryId, enabled }),
+    }),
   listSchedules: () => req<ScheduledMissionItem[]>("/api/schedules"),
   createSchedule: (payload: {
     name: string;
