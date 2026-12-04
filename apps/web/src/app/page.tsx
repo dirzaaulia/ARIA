@@ -49,10 +49,11 @@ export default function ControlCenterPage() {
   } = useControlStore();
 
   const handleHostChanged = useCallback(() => {
+    setAuthModalOpen(false);
     setWorkspace("");
     setHostEpoch((n) => n + 1);
     qc.clear();
-  }, [qc, setWorkspace]);
+  }, [qc, setAuthModalOpen, setWorkspace]);
 
   const openWizard = useCallback(() => setDiagOpen(true), []);
   useAutoLocalDiagnosis({ onOpenWizard: openWizard, onConnected: handleHostChanged });

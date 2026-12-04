@@ -20,7 +20,15 @@ export function isAllowedLocalBase(raw: string): boolean {
 export function getApiBaseUrl(): string {
   if (typeof window === "undefined") return "";
   const stored = (window.localStorage.getItem(BASE_STORAGE_KEY) ?? "").trim().replace(/\/+$/, "");
-  return stored && isAllowedLocalBase(stored) ? stored : "";
+  if (!stored || !isAllowedLocalBase(stored)) return "";
+  const host = window.location.hostname.toLowerCase();
+  const isRemote = Boolean(host) && host !== "127.0.0.1" && host !== "localhost";
+  const hasLocalToken = Boolean(window.localStorage.getItem("aria_api_token"));
+  if (isRemote && !hasLocalToken) {
+    window.localStorage.removeItem(BASE_STORAGE_KEY);
+    return "";
+  }
+  return stored;
 }
 
 export function setApiBaseUrl(base: string): void {
