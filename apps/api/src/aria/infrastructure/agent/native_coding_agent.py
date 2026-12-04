@@ -10,7 +10,7 @@ from aria.domain.entities import AgentCapabilities, AgentRole, AgentTaskResult
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ApprovalCallback, MCPPort, ToolLLMRouterPort
 from aria.infrastructure.agent.message_pruner import prune_tool_history
-from aria.infrastructure.agent.prompts import ROLE_PROMPTS, flush_delta_buffer
+from aria.infrastructure.agent.prompts import build_system_prompt, flush_delta_buffer
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.tools.tool_registry import ToolBelt
 
@@ -91,8 +91,9 @@ class NativeCodingAgent:
             on_permission=on_permission,
             mcp_registry=self._mcp,
             subagent_runner=_run_subagent if allow_subagents else None,
+            allow_web_tools=not self._settings.work_strict_local_only,
         )
-        sys_msg = ROLE_PROMPTS.get(role, ROLE_PROMPTS[AgentRole.IMPLEMENTER])
+        sys_msg = build_system_prompt(role, cwd, prompt)
         messages: list[LLMMessage] = [
             LLMMessage(role="system", content=sys_msg),
             LLMMessage(role="user", content=prompt),

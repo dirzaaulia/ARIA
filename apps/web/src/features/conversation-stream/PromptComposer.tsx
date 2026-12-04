@@ -4,6 +4,7 @@ import { ArrowUp, AudioLines, Loader2, Mic, MicOff, Minimize2, Volume2, VolumeX 
 import { useEffect, useRef } from "react";
 import type { EnginePreference, ExecutionMode } from "@/shared/api/types";
 import { cn } from "@/shared/lib/utils";
+import { SlashCommandMenu, type SlashCommandItem } from "./SlashCommandMenu";
 import { useVoiceSpeech } from "./useVoiceSpeech";
 
 interface PromptComposerProps {
@@ -68,9 +69,23 @@ export function PromptComposer({
     el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
   }, [prompt]);
 
+  const handleSlashSelect = (item: SlashCommandItem) => {
+    if (item.action === "compact") {
+      onPromptChange("");
+      onCompact?.();
+      return;
+    }
+    if (item.action === "mode_mission") {
+      onModeChange("mission");
+    }
+    onPromptChange(item.insertText ?? "");
+    taRef.current?.focus();
+  };
+
   return (
     <div className="px-4 py-2.5 bg-[#050505]">
       <div className="max-w-3xl mx-auto rounded-xl border border-zinc-800/90 bg-[#0b0b0e] focus-within:border-zinc-600 transition px-3 pt-2.5 pb-2 shadow-lg">
+        <SlashCommandMenu query={prompt} onSelect={handleSlashSelect} />
         <textarea
           ref={taRef}
           rows={1}

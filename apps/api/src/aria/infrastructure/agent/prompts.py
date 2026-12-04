@@ -1,9 +1,21 @@
-"""System role prompts and delta buffer helper for NativeCodingAgent."""
+"""System role prompts, strict truth/rule policy, and delta buffer helper for NativeCodingAgent."""
 
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from aria.domain.entities import AgentRole
 from aria.domain.events import DomainEvent, EventKind
+from aria.infrastructure.agent.rule_loader import load_workspace_rules_block
+
+STRICT_TRUTH_AND_RULE_POLICY = (
+    "\n\n## Non-Negotiable Engineering & Honesty Rules\n"
+    "1. Always obey the pinned Workspace Rules (AGENTS.md, .openspec, SKILL.md) below.\n"
+    "2. NEVER fabricate, mock, or extrapolate data, file paths, symbol names, counts, or command results. "
+    "Only state facts directly observed in files read or tool outputs from this session.\n"
+    "3. If required data is missing, mismatched, access is denied, or a requested change is infeasible, "
+    "NEVER invent fake/placeholder data — immediately call `ask_user` to confirm with the user.\n"
+    "4. Keep every .py, .ts, and .tsx file strictly under 250 lines and keep domain/ 100% pure Python."
+)
 
 ROLE_PROMPTS: dict[AgentRole, str] = {
     AgentRole.IMPLEMENTER: (
@@ -31,6 +43,13 @@ ROLE_PROMPTS: dict[AgentRole, str] = {
         "You are A.R.I.A. Test Engineer. Write focused unit/integration tests and verify pass."
     ),
 }
+
+
+def build_system_prompt(role: AgentRole, cwd: Path, user_prompt: str = "") -> str:
+    """Assemble role prompt, anti-fake-data policy, and pinned workspace rules/skills."""
+    base = ROLE_PROMPTS.get(role, ROLE_PROMPTS[AgentRole.IMPLEMENTER]) + STRICT_TRUTH_AND_RULE_POLICY
+    rules = load_workspace_rules_block(cwd, user_prompt)
+    return f"{base}\n\n{rules}" if rules else base
 
 
 async def flush_delta_buffer(

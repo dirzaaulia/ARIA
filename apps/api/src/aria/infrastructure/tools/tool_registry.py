@@ -5,17 +5,19 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aria.domain.agent_tools import ToolCall, ToolResult, ToolSpec
-from aria.domain.entities import AgentRole
+from aria.domain.entities import AgentRole, ApprovalRequest
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ApprovalCallback, MCPPort
 from aria.infrastructure.tools.android_tools import ANDROID_TOOL_SPECS, execute_android_tool
 from aria.infrastructure.tools.git_ast_tools import GIT_AST_TOOL_SPECS, execute_git_ast_tool
+from aria.infrastructure.tools.web_tools import WEB_TOOL_SPECS, execute_web_tool
 from aria.infrastructure.tools.workspace_tools import WORKSPACE_TOOL_SPECS, execute_workspace_tool
 
 _READ_ONLY_ROLES = frozenset({AgentRole.RESEARCHER, AgentRole.CODE_REVIEWER, AgentRole.SECURITY_REVIEWER})
 _ANDROID_NAMES = frozenset(s.name for s in ANDROID_TOOL_SPECS)
 _WORKSPACE_NAMES = frozenset(s.name for s in WORKSPACE_TOOL_SPECS)
 _GIT_AST_NAMES = frozenset(s.name for s in GIT_AST_TOOL_SPECS)
+_WEB_NAMES = frozenset(s.name for s in WEB_TOOL_SPECS)
 
 _MCP_LIST_SPEC = ToolSpec(
     name="mcp_list_tools",
@@ -53,6 +55,23 @@ _SUBAGENT_SPEC = ToolSpec(
     },
     read_only=False,
 )
+_ASK_USER_SPEC = ToolSpec(
+    name="ask_user",
+    description=(
+        "Pause and ask the user for clarification/confirmation when required data is missing, "
+        "mismatched, or infeasible. Never fabricate or mock missing data."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "question": {"type": "string"},
+            "reason": {"type": "string"},
+            "options": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["question"],
+    },
+    read_only=False,
+)
 
 
 class ToolBelt:
@@ -67,6 +86,7 @@ class ToolBelt:
         on_permission: ApprovalCallback,
         mcp_registry: MCPPort | None = None,
         subagent_runner: Callable[[AgentRole, str], Awaitable[str]] | None = None,
+        allow_web_tools: bool = True,
     ) -> None:
         self._cwd = cwd
         self._role = role
@@ -75,18 +95,22 @@ class ToolBelt:
         self._on_permission = on_permission
         self._mcp = mcp_registry
         self._subagent = subagent_runner
+        self._allow_web = allow_web_tools
         self.files_modified: list[str] = []
 
     def specs(self) -> list[ToolSpec]:
         ro_only = self._role in _READ_ONLY_ROLES
-        all_base = (*WORKSPACE_TOOL_SPECS, *GIT_AST_TOOL_SPECS, *ANDROID_TOOL_SPECS)
+        web = WEB_TOOL_SPECS if self._allow_web else ()
+        all_base = (*WORKSPACE_TOOL_SPECS, *GIT_AST_TOOL_SPECS, *ANDROID_TOOL_SPECS, *web)
         base = [s for s in all_base if not ro_only or s.read_only]
         if self._mcp is not None:
             base.append(_MCP_LIST_SPEC)
             if not ro_only:
                 base.append(_MCP_CALL_SPEC)
-        if not ro_only and self._subagent is not None:
-            base.append(_SUBAGENT_SPEC)
+        if not ro_only:
+            base.append(_ASK_USER_SPEC)
+            if self._subagent is not None:
+                base.append(_SUBAGENT_SPEC)
         return base
 
     def is_read_only(self, name: str) -> bool:
@@ -121,6 +145,29 @@ class ToolBelt:
             elif call.name in _ANDROID_NAMES:
                 out = await execute_android_tool(
                     call.name, call.arguments, self._cwd, self._mission_id, self._on_permission
+                )
+            elif call.name in _WEB_NAMES and self._allow_web:
+                out = await execute_web_tool(call.name, call.arguments)
+            elif call.name == "ask_user":
+                q = str(call.arguments["question"])
+                reason = str(call.arguments.get("reason", ""))
+                approved = await self._on_permission(
+                    ApprovalRequest(
+                        id=uuid.uuid4().hex[:12],
+                        mission_id=self._mission_id,
+                        action_type="ask_user",
+                        title=q[:80],
+                        details={
+                            "question": q,
+                            "reason": reason,
+                            "options": call.arguments.get("options", []),
+                        },
+                    )
+                )
+                out = (
+                    f"User confirmed clarification for: {q}"
+                    if approved
+                    else f"User declined or cancelled request: {q}. Stop and await updated instructions."
                 )
             elif call.name == "mcp_list_tools" and self._mcp is not None:
                 srv = str(call.arguments.get("server_name", "")).strip()
