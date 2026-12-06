@@ -30,7 +30,13 @@ GATEWAY_SPECS: tuple[GatewaySpec, ...] = (
     GatewaySpec(
         "gemini", "Google AI Studio (Free Tier)",
         "https://generativelanguage.googleapis.com/v1beta/models", "A", "gemini_api_key",
-        default_models=("gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3-flash-preview"),
+        default_models=(
+            "gemini-3-flash-preview",
+            "gemini-3.5-flash-lite",
+            "gemini-flash-lite-latest",
+            "gemini-3.8-flash",
+            "gemini-4-hydrogen",
+        ),
     ),
     GatewaySpec(
         "groq", "Groq Cloud (Free Tier)", "https://api.groq.com/openai/v1", "A", "groq_api_key",
@@ -41,13 +47,10 @@ GATEWAY_SPECS: tuple[GatewaySpec, ...] = (
         "openrouter_api_key",
         default_models=(
             "nvidia/nemotron-3-ultra-550b-a55b:free",
-            "google/gemma-4-31b-it:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "nvidia/nemotron-3.5-lightning:free",
             "openrouter/free",
         ),
-    ),
-    GatewaySpec(
-        "sambanova", "SambaNova Cloud", "https://api.sambanova.ai/v1", "A", "sambanova_api_key",
-        default_models=("Meta-Llama-3.3-70B-Instruct", "Qwen2.5-Coder-32B-Instruct"),
     ),
     GatewaySpec(
         "nvidia", "NVIDIA Build / NIM", "https://integrate.api.nvidia.com/v1", "A", "nvidia_api_key",

@@ -57,7 +57,6 @@ def rank_registry_models(
         "gemini": 30,
         "groq": 25,
         "openrouter": 15,
-        "sambanova": 12,
         "nvidia": 12,
         "cloudflare": 8,
         "ollama": 6,
@@ -65,11 +64,13 @@ def rank_registry_models(
     _smart_markers = (
         "gemini-4",
         "gemini-3.8",
+        "gemini-3-flash",
+        "gemini-3.5-flash",
         "gemini-3",
         "gpt-oss-120b",
         "qwen3.8",
-        "qwen2.5-coder-32b",
         "nemotron-3-ultra",
+        "nemotron-3.5",
         "deepseek",
         "hermes-4-70b",
     )

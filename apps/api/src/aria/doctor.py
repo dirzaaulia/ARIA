@@ -107,7 +107,6 @@ async def run_doctor() -> int:
 
     keys = {
         "GROQ_API_KEY": bool(s.groq_api_key),
-        "SAMBANOVA_API_KEY": bool(s.sambanova_api_key),
         "CLOUDFLARE_API_TOKEN": bool(s.cloudflare_api_token and s.cloudflare_account_id),
         "GEMINI_API_KEY": bool(s.gemini_api_key),
         "OPENROUTER_API_KEY": bool(s.openrouter_api_key),

@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     work_privacy_mode: bool = False
     work_strict_local_only: bool = False
     allowed_providers: str = (
-        "gemini,groq,openrouter,sambanova,nvidia,cloudflare,zai,kilo,opencode,nous,llm7,ollama,corporate"
+        "gemini,groq,openrouter,nvidia,cloudflare,zai,kilo,opencode,nous,llm7,ollama,corporate"
     )
     allowed_models: str = ""
     allowed_mcp_servers: str = ""
@@ -68,7 +68,6 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     groq_api_key: str = ""
     openrouter_api_key: str = ""
-    sambanova_api_key: str = ""
     nvidia_api_key: str = ""
     cloudflare_api_token: str = ""
     cloudflare_account_id: str = ""
@@ -78,11 +77,14 @@ class Settings(BaseSettings):
     opencode_api_key: str = ""
     llm7_api_key: str = ""
 
-    # Configurable $0 model fallback chains (comma-separated, newest first)
-    gemini_models: str = "gemini-3.8-flash,gemini-4-hydrogen,gemini-3-flash-preview"
+    # Configurable $0 model fallback chains (comma-separated, verified active newest first)
+    gemini_models: str = (
+        "gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-flash-lite-latest,"
+        "gemini-3.8-flash,gemini-4-hydrogen"
+    )
     groq_models: str = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
     openrouter_models: str = (
-        "nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free,openrouter/free"
+        "nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3.5-lightning:free,openrouter/free"
     )
 
     @property
@@ -133,7 +135,6 @@ class ProviderKeys(BaseSettings):
     gemini_api_key: str = ""
     groq_api_key: str = ""
     openrouter_api_key: str = ""
-    sambanova_api_key: str = ""
     nvidia_api_key: str = ""
     cloudflare_api_token: str = ""
     cloudflare_account_id: str = ""
@@ -145,7 +146,7 @@ class ProviderKeys(BaseSettings):
 
 
 _KEY_FIELDS = (
-    "gemini_api_key", "groq_api_key", "openrouter_api_key", "sambanova_api_key",
+    "gemini_api_key", "groq_api_key", "openrouter_api_key",
     "nvidia_api_key", "cloudflare_api_token", "cloudflare_account_id", "zai_api_key",
     "kilo_api_key", "nous_api_key", "opencode_api_key", "llm7_api_key",
 )

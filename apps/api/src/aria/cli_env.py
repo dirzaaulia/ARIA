@@ -43,7 +43,7 @@ def ensure_local_env(aria_dir: Path | None = None) -> tuple[Path, str]:
             f"ARIA_API_TOKEN={token}",
             "# Optional $0 keys (Ollama local is auto-detected at 127.0.0.1:11434):",
             "# GROQ_API_KEY=",
-            "# SAMBANOVA_API_KEY=",
+            "# GEMINI_API_KEY=",
         ]
         existing = env_file.read_text(encoding="utf-8", errors="ignore") if env_file.is_file() else ""
         prefix = f"{existing.rstrip()}\n" if existing.strip() else ""

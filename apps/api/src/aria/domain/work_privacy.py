@@ -10,7 +10,6 @@ DEFAULT_WORK_ALLOWED_PROVIDERS: frozenset[str] = frozenset(
         "gemini",
         "groq",
         "openrouter",
-        "sambanova",
         "nvidia",
         "cloudflare",
         "zai",
