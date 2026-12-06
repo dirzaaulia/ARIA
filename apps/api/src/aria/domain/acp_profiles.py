@@ -26,12 +26,6 @@ class QuotaHealth(StrEnum):
     AUTH_REQUIRED = "auth_required"
 
 
-SOFT_QUOTA_LIMITS: dict[ACPProfileTier, int] = {
-    ACPProfileTier.PRO: 40,
-    ACPProfileTier.PLUS: 20,
-    ACPProfileTier.STANDARD: 15,
-}
-
 _TIER_WEIGHT: dict[ACPProfileTier, int] = {
     ACPProfileTier.PRO: 0,
     ACPProfileTier.PLUS: 1,
@@ -94,8 +88,6 @@ class ACPFailureDecision:
 @dataclass(frozen=True)
 class ACPQuotaHealth:
     health: QuotaHealth
-    soft_limit: int
-    usage_ratio: float
     warning: str | None
 
 
@@ -121,42 +113,22 @@ def _in_active_cooldown(profile: ACPProfile, now: datetime) -> bool:
 
 
 def compute_quota_health(profile: ACPProfile, now: datetime) -> ACPQuotaHealth:
-    soft_limit = SOFT_QUOTA_LIMITS.get(profile.tier, 20)
-    usage_ratio = round(min(1.0, profile.requests_count / soft_limit), 2)
     if profile.status == ACPProfileStatus.AUTH_REQUIRED:
         return ACPQuotaHealth(
             health=QuotaHealth.AUTH_REQUIRED,
-            soft_limit=soft_limit,
-            usage_ratio=usage_ratio,
             warning="Login required (run agy acp --login)",
         )
     if _in_active_cooldown(profile, now) and profile.cooldown_until is not None:
         return ACPQuotaHealth(
             health=QuotaHealth.EXHAUSTED,
-            soft_limit=soft_limit,
-            usage_ratio=usage_ratio,
             warning=f"Cooldown active until {profile.cooldown_until.astimezone(UTC).strftime('%H:%M UTC')}",
         )
     if profile.consecutive_failures > 0:
         return ACPQuotaHealth(
             health=QuotaHealth.LOW,
-            soft_limit=soft_limit,
-            usage_ratio=usage_ratio,
             warning="Recent throttle/error — consider switching account",
         )
-    if profile.requests_count >= int(soft_limit * 0.75):
-        return ACPQuotaHealth(
-            health=QuotaHealth.LOW,
-            soft_limit=soft_limit,
-            usage_ratio=usage_ratio,
-            warning=f"Usage {profile.requests_count}/{soft_limit} — quota may be getting low",
-        )
-    return ACPQuotaHealth(
-        health=QuotaHealth.HEALTHY,
-        soft_limit=soft_limit,
-        usage_ratio=usage_ratio,
-        warning=None,
-    )
+    return ACPQuotaHealth(health=QuotaHealth.HEALTHY, warning=None)
 
 
 def pick_primary_active_profile(profiles: list[ACPProfile]) -> ACPProfile | None:

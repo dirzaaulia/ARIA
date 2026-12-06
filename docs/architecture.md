@@ -19,3 +19,6 @@ domain/  <--  application/  <--  infrastructure/ & presentation/
   - `persistence/`: SQLAlchemy async models + Alembic migrations `0001`–`0005`.
 - **`presentation/` (`apps/api/src/aria/presentation/`)**: FastAPI REST + WebSocket (`/api/ws/events`), WebAuthn Passkeys, Cloudflare Access RS256 JWT, rate-limiting middleware, security headers.
 - **`apps/web/`**: Next.js 15 Control Center UI with Multi-Host Switcher (Oracle 24/7 vs Direct Local), Monaco Diff Editor, File Explorer, Artifact Gallery, Voice Live (`edge-tts`), and `/slash` Command Palette.
+
+## Real-Data-Only & Anti-Mock Policy
+All backend telemetry and UI indicators (including Antigravity account usage, model benchmarks, and diagnostics) display only verified observed values (`requests_count`, live status, cooldowns, errors) — never dummy data, mocked responses, or guessed quota limits. When required data or APIs are missing or infeasible, agents must verify online docs and pause via `ask_user` to confirm with the owner.

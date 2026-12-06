@@ -21,9 +21,7 @@ const SAMPLE_PROFILES: AcpProfileItem[] = [
     last_error: "429 rate limit",
     login_command: "agy acp --app-data-dir=antigravity-pro-1 --login",
     quota_health: "low",
-    soft_quota_limit: 40,
-    usage_ratio: 0.8,
-    quota_warning: "Usage 32/40 — quota may be getting low",
+    quota_warning: "Recent throttle/error — consider switching account",
   },
   {
     id: "plus-1",
@@ -40,8 +38,6 @@ const SAMPLE_PROFILES: AcpProfileItem[] = [
     last_error: null,
     login_command: "agy acp --app-data-dir=antigravity-plus-1 --login",
     quota_health: "healthy",
-    soft_quota_limit: 20,
-    usage_ratio: 0.15,
     quota_warning: null,
   },
 ];
@@ -83,7 +79,7 @@ describe("AcpProfilePoolSection", () => {
     renderPool();
     expect(await screen.findByText("Pro Account 1")).toBeTruthy();
     expect(screen.getByText("Plus Account 1")).toBeTruthy();
-    expect(screen.getByText("QUOTA LOW")).toBeTruthy();
+    expect(screen.getByText("THROTTLED")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Switch Active/i }));
     await waitFor(() => {

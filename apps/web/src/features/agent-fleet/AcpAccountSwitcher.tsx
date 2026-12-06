@@ -16,10 +16,6 @@ function dotClass(p: AcpProfileItem | undefined): string {
   return "bg-emerald-400";
 }
 
-function softLimit(p: AcpProfileItem): number {
-  return p.soft_quota_limit ?? (p.tier === "pro" ? 40 : p.tier === "plus" ? 20 : 15);
-}
-
 export function AcpAccountSwitcher() {
   const qc = useQueryClient();
   const setTab = useControlStore((s) => s.setTab);
@@ -100,9 +96,7 @@ export function AcpAccountSwitcher() {
           <>
             <span className="uppercase text-sky-400 font-semibold">{active.tier}</span>
             <span className="max-w-28 truncate">{active.label}</span>
-            <span className="text-zinc-400">
-              {active.requests_count}/{softLimit(active)}
-            </span>
+            <span className="text-zinc-400">{active.requests_count} reqs</span>
             {(health === "low" || health === "exhausted" || health === "auth_required") && (
               <AlertTriangle className="w-3 h-3 flex-shrink-0" />
             )}
@@ -132,10 +126,7 @@ export function AcpAccountSwitcher() {
           </div>
 
           <div className="max-h-72 overflow-y-auto space-y-1">
-            {profiles.map((p) => {
-              const limit = softLimit(p);
-              const pct = Math.min(100, Math.round((p.usage_ratio ?? p.requests_count / limit) * 100));
-              return (
+            {profiles.map((p) => (
                 <div
                   key={p.id}
                   className={cn(
@@ -158,7 +149,7 @@ export function AcpAccountSwitcher() {
                         <button
                           type="button"
                           onClick={() => resetMut.mutate(p.id)}
-                          title="Reset quota usage counter & cooldown"
+                          title="Reset usage counter & cooldown"
                           className="p-1 rounded bg-zinc-900 hover:bg-zinc-800 text-emerald-300 cursor-pointer"
                         >
                           <RotateCcw className="w-3 h-3" />
@@ -183,30 +174,14 @@ export function AcpAccountSwitcher() {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 h-1 rounded-full bg-zinc-900 overflow-hidden">
-                      <div
-                        className={cn(
-                          "h-full",
-                          p.quota_health === "exhausted" || p.quota_health === "auth_required"
-                            ? "bg-rose-500"
-                            : p.quota_health === "low"
-                              ? "bg-amber-400"
-                              : "bg-emerald-500"
-                        )}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <span className="text-[10px] font-mono text-zinc-400">
-                      {p.requests_count}/{limit}
-                    </span>
+                  <div className="text-[10px] font-mono text-zinc-400">
+                    {p.requests_count} reqs sent · fails={p.consecutive_failures}
                   </div>
                   {p.quota_warning && (
                     <div className="text-[10px] font-mono text-amber-300 truncate">{p.quota_warning}</div>
                   )}
                 </div>
-              );
-            })}
+              ))}
           </div>
 
           <div className="px-1.5 pt-1 text-[10px] font-mono text-zinc-500 border-t border-zinc-800/80">

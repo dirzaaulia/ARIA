@@ -116,8 +116,8 @@ def test_compute_quota_health_states() -> None:
     healthy = ACPProfile("p1", "P1", ACPProfileTier.PRO, "d1", requests_count=5)
     assert compute_quota_health(healthy, now).health == QuotaHealth.HEALTHY
 
-    low_usage = ACPProfile("p2", "P2", ACPProfileTier.PRO, "d2", requests_count=30)
-    assert compute_quota_health(low_usage, now).health == QuotaHealth.LOW
+    high_count = ACPProfile("p2", "P2", ACPProfileTier.PRO, "d2", requests_count=30)
+    assert compute_quota_health(high_count, now).health == QuotaHealth.HEALTHY
 
     low_fail = ACPProfile("p3", "P3", ACPProfileTier.PRO, "d3", consecutive_failures=1)
     assert compute_quota_health(low_fail, now).health == QuotaHealth.LOW
@@ -204,9 +204,10 @@ def test_router_activate_switches_single_profile_and_closes_warm() -> None:
     client = TestClient(app)
 
     listed = client.get("/api/agents/fleet/acp-profiles").json()
-    assert listed[0]["quota_health"] == "low"
-    assert listed[0]["soft_quota_limit"] == 40
-    assert listed[0]["usage_ratio"] == 0.8
+    assert listed[0]["quota_health"] == "healthy"
+    assert listed[0]["requests_count"] == 32
+    assert "soft_quota_limit" not in listed[0]
+    assert "usage_ratio" not in listed[0]
 
     res = client.post("/api/agents/fleet/acp-profiles/pro-2/activate")
     assert res.status_code == 200

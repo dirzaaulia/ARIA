@@ -12,15 +12,8 @@ function quotaBadge(p: AcpProfileItem): { label: string; cls: string } {
   const h = p.quota_health ?? (p.status === "auth_required" ? "auth_required" : p.status === "cooldown" ? "exhausted" : "healthy");
   if (h === "auth_required") return { label: "AUTH REQUIRED", cls: "bg-rose-950 text-rose-300" };
   if (h === "exhausted") return { label: "QUOTA HIT", cls: "bg-rose-950 text-rose-300" };
-  if (h === "low") return { label: "QUOTA LOW", cls: "bg-amber-950 text-amber-300" };
+  if (h === "low") return { label: "THROTTLED", cls: "bg-amber-950 text-amber-300" };
   return { label: "HEALTHY", cls: "bg-emerald-950 text-emerald-300" };
-}
-
-function quotaBarColor(p: AcpProfileItem): string {
-  const h = p.quota_health;
-  if (h === "exhausted" || h === "auth_required") return "bg-rose-500";
-  if (h === "low" || (p.usage_ratio ?? 0) >= 0.75) return "bg-amber-400";
-  return "bg-emerald-500";
 }
 
 export function AcpProfilePoolSection() {
@@ -118,8 +111,6 @@ export function AcpProfilePoolSection() {
         <div className="space-y-1.5">
           {profiles.map((p) => {
             const badge = quotaBadge(p);
-            const limit = p.soft_quota_limit ?? (p.tier === "pro" ? 40 : p.tier === "plus" ? 20 : 15);
-            const pct = Math.min(100, Math.round((p.usage_ratio ?? p.requests_count / limit) * 100));
             return (
               <div
                 key={p.id}
@@ -145,14 +136,8 @@ export function AcpProfilePoolSection() {
                     <span className={cn("px-1.5 py-0.5 rounded font-mono text-[10px] uppercase", badge.cls)}>
                       {badge.label}
                     </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 max-w-sm">
-                    <div className="flex-1 h-1.5 rounded-full bg-zinc-900 overflow-hidden">
-                      <div className={cn("h-full transition-all", quotaBarColor(p))} style={{ width: `${pct}%` }} />
-                    </div>
                     <span className="text-[10px] font-mono text-zinc-400">
-                      {p.requests_count}/{limit} reqs
+                      {p.requests_count} reqs sent
                     </span>
                   </div>
 

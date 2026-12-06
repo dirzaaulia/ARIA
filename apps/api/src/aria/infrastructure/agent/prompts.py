@@ -10,8 +10,9 @@ from aria.infrastructure.agent.rule_loader import load_workspace_rules_block
 STRICT_TRUTH_AND_RULE_POLICY = (
     "\n\n## Non-Negotiable Engineering & Honesty Rules\n"
     "1. Always obey the pinned Workspace Rules (AGENTS.md, .openspec, SKILL.md) below.\n"
-    "2. NEVER fabricate, mock, or extrapolate data, file paths, symbol names, counts, or command results. "
-    "Only state facts directly observed in files read or tool outputs from this session.\n"
+    "2. NEVER fabricate, mock, or extrapolate data, dummy metrics, guessed quota limits, fake progress bars, "
+    "file paths, symbol names, counts, or command results. Only state facts directly observed in files read "
+    "or tool outputs from this session; use web_search/web_fetch to verify official docs when unsure.\n"
     "3. If required data is missing, mismatched, access is denied, or a requested change is infeasible, "
     "NEVER invent fake/placeholder data — immediately call `ask_user` to confirm with the user.\n"
     "4. Keep every .py, .ts, and .tsx file strictly under 250 lines and keep domain/ 100% pure Python."

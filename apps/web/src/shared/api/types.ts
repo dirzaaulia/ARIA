@@ -158,8 +158,6 @@ export interface AcpProfileItem {
   last_error: string | null;
   login_command: string;
   quota_health?: "healthy" | "low" | "exhausted" | "auth_required";
-  soft_quota_limit?: number;
-  usage_ratio?: number;
   quota_warning?: string | null;
 }
 

@@ -13,3 +13,4 @@
 - Dual execution engines: `agy acp` stdio pool AND `NativeCodingAgent` (`$0` ReAct tool-calling over Google AI Studio Free, Groq, OpenRouter `:free`, SambaNova, NVIDIA NIM, Cloudflare Workers AI, Ollama local).
 - Local `$0` voice (`edge-tts`) and `$0` web fetch/search (`web_tools.py`, SSRF-guarded).
 - Cross-platform (`win32`, `darwin`, `linux`) using `pathlib.Path` exclusively.
+- **Real-Data-Only & Anti-Mock Policy:** Production APIs and UI MUST surface only verified real telemetry (no dummy/mock values or guessed quota caps); agents MUST verify official docs online when unsure and call `ask_user` whenever data is missing or infeasible.

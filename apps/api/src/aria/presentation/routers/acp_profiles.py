@@ -49,8 +49,6 @@ def _serialize_profile(p: ACPProfile) -> dict[str, Any]:
         "last_error": p.last_error,
         "login_command": f"agy acp --app-data-dir={p.app_data_dir} --login",
         "quota_health": qh.health.value,
-        "soft_quota_limit": qh.soft_limit,
-        "usage_ratio": qh.usage_ratio,
         "quota_warning": qh.warning,
     }
 

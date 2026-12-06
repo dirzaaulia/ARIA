@@ -21,9 +21,7 @@ const PROFILES: AcpProfileItem[] = [
     last_error: null,
     login_command: "agy acp --app-data-dir=antigravity-pro-1 --login",
     quota_health: "low",
-    soft_quota_limit: 40,
-    usage_ratio: 0.85,
-    quota_warning: "Usage 34/40 — quota may be getting low",
+    quota_warning: "Recent throttle/error — consider switching account",
   },
   {
     id: "pro-2",
@@ -40,8 +38,6 @@ const PROFILES: AcpProfileItem[] = [
     last_error: null,
     login_command: "agy acp --app-data-dir=antigravity-pro-2 --login",
     quota_health: "healthy",
-    soft_quota_limit: 40,
-    usage_ratio: 0,
     quota_warning: null,
   },
 ];
@@ -69,7 +65,7 @@ describe("AcpAccountSwitcher", () => {
     );
 
     expect(await screen.findByText("Pro Main")).toBeTruthy();
-    expect(screen.getByText("34/40")).toBeTruthy();
+    expect(screen.getByText("34 reqs")).toBeTruthy();
 
     fireEvent.click(screen.getByTitle(/Active Antigravity Account/i));
     expect(await screen.findByText("Pro Backup")).toBeTruthy();
