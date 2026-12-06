@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     corporate_models: str = ""
 
     # Non-prefixed $0 Tier A & Tier B provider keys read from environment / .env
+    github_token: str = ""
     gemini_api_key: str = ""
     groq_api_key: str = ""
     openrouter_api_key: str = ""

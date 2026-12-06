@@ -3,9 +3,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, FolderOpen, GitCommit, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ariaApi } from "@/shared/api/client";
+import { ariaApi, isLocalDirectMode } from "@/shared/api/client";
+import type { GitHubRepoItem } from "@/shared/api/opsTypes";
 import type { Workspace } from "@/shared/api/types";
 import { cn } from "@/shared/lib/utils";
+import { GitHubRepoPicker } from "./GitHubRepoPicker";
 import { HostDirectoryPicker } from "./HostDirectoryPicker";
 
 interface WorkspaceManagerModalProps {
@@ -15,7 +17,7 @@ interface WorkspaceManagerModalProps {
 }
 
 export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: WorkspaceManagerModalProps) {
-  const [tab, setTab] = useState<"browse" | "clone">("browse");
+  const [tab, setTab] = useState<"browse" | "clone">(isLocalDirectMode() ? "browse" : "clone");
   const [browseDir, setBrowseDir] = useState("");
   const [typedPath, setTypedPath] = useState("");
   const [wsName, setWsName] = useState("");
@@ -29,20 +31,11 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
   const [errMsg, setErrMsg] = useState("");
 
   useEffect(() => {
-    if (open) {
-      setTab("browse");
-      setBrowseDir("");
-      setTypedPath("");
-      setWsName("");
-      setRepoUrl("");
-      setCloneParent("");
-      setCloneBrowseDir("");
-      setShowClonePicker(false);
-      setCloneName("");
-      setCloneUser("");
-      setCloneToken("");
-      setErrMsg("");
-    }
+    if (!open) return;
+    setTab(isLocalDirectMode() ? "browse" : "clone");
+    setBrowseDir(""); setTypedPath(""); setWsName(""); setRepoUrl("");
+    setCloneParent(""); setCloneBrowseDir(""); setShowClonePicker(false);
+    setCloneName(""); setCloneUser(""); setCloneToken(""); setErrMsg("");
   }, [open]);
 
   const { data: hostRoot } = useQuery({
@@ -61,9 +54,9 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
   });
 
   const cloneMut = useMutation({
-    mutationFn: () =>
+    mutationFn: (overrideUrl?: string) =>
       ariaApi.cloneWorkspace(
-        repoUrl.trim(),
+        (overrideUrl ?? repoUrl).trim(),
         cloneParent.trim() || hostRoot?.home || ".",
         cloneName.trim(),
         cloneUser.trim(),
@@ -75,6 +68,28 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
     },
     onError: (e: Error) => setErrMsg(e.message),
   });
+
+  const pickMut = useMutation({
+    mutationFn: () => ariaApi.pickNativeFolder(),
+    onSuccess: (res) => {
+      if (!res.supported) {
+        setErrMsg(res.detail || "Native folder dialog is only available in This Computer mode.");
+        return;
+      }
+      if (!res.cancelled && res.path) {
+        setBrowseDir(res.path);
+        setTypedPath(res.path);
+        setErrMsg("");
+      }
+    },
+    onError: (e: Error) => setErrMsg(e.message),
+  });
+
+  const handleQuickCloneRepo = (repo: GitHubRepoItem) => {
+    setRepoUrl(repo.clone_url);
+    setCloneName(repo.name);
+    cloneMut.mutate(repo.clone_url);
+  };
 
   if (!open) return null;
 
@@ -123,6 +138,17 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
 
         {tab === "browse" ? (
           <div className="p-4 flex-1 flex flex-col gap-3 overflow-hidden">
+            {isLocalDirectMode() && (
+              <button
+                type="button"
+                disabled={pickMut.isPending}
+                onClick={() => pickMut.mutate()}
+                className="w-full py-2 px-3 rounded-lg border border-emerald-700/70 bg-emerald-950/35 hover:bg-emerald-950/60 text-emerald-200 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <FolderOpen className="w-4 h-4 text-emerald-400" />
+                {pickMut.isPending ? "Opening OS Folder Dialog..." : "Choose Native Folder (Finder / Explorer)..."}
+              </button>
+            )}
             <HostDirectoryPicker
               browseDir={browseDir}
               typedPath={typedPath}
@@ -148,6 +174,7 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
           </div>
         ) : (
           <div className="p-4 space-y-2.5 text-xs overflow-y-auto">
+            <GitHubRepoPicker onSelectRepo={handleQuickCloneRepo} isCloning={cloneMut.isPending} />
             <input
               placeholder="HTTPS Repo URL (https://github.com/org/repo.git)"
               value={repoUrl}
@@ -202,7 +229,7 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
               className="w-full bg-black border border-zinc-800 rounded px-3 py-2 font-mono"
             />
             <button
-              onClick={() => cloneMut.mutate()}
+              onClick={() => cloneMut.mutate(undefined)}
               disabled={!repoUrl.trim() || cloneMut.isPending}
               className="w-full py-2 rounded bg-white text-black font-semibold hover:bg-zinc-200 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
             >

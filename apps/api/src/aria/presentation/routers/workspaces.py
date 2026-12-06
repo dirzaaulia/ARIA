@@ -7,9 +7,10 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from aria.infrastructure.git import workspace_fs
+from aria.infrastructure.git import native_picker, workspace_fs
 from aria.infrastructure.git.workspace_guard import validate_host_path
 from aria.presentation.container import AppContainer
+from aria.presentation.routers.github_repos import resolve_github_token
 from aria.presentation.schemas import (
     CloneWorkspaceRequest,
     FileCreateRequest,
@@ -61,6 +62,11 @@ async def browse_host_folders(request: Request, path: str | None = None) -> dict
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
+@router.post("/pick-folder")
+async def pick_native_host_folder() -> dict[str, Any]:
+    return await asyncio.to_thread(native_picker.pick_native_folder)
+
+
 @router.post("")
 async def register_workspace(body: RegisterWorkspaceRequest, request: Request) -> dict[str, Any]:
     c = _container(request)
@@ -78,13 +84,22 @@ async def register_workspace(body: RegisterWorkspaceRequest, request: Request) -
 @router.post("/clone")
 async def clone_workspace(body: CloneWorkspaceRequest, request: Request) -> dict[str, Any]:
     c = _container(request)
+    token = body.token
+    username = body.username
+    if (
+        not token
+        and body.repo_url.strip().lower().startswith("https://github.com/")
+        and (gh_tok := resolve_github_token(c))
+    ):
+        token = gh_tok
+        username = username or "x-access-token"
     try:
         dest = await workspace_fs.clone_git_repository(
             body.repo_url,
             Path(body.target_parent),
             body.folder_name,
-            body.username,
-            body.token,
+            username,
+            token,
             allowed_roots=c.settings.parse_allowed_workspace_roots(),
         )
     except PermissionError as exc:

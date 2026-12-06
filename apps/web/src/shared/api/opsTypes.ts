@@ -18,3 +18,26 @@ export interface AndroidDeviceItem {
   transport: "wireless" | "usb_or_emulator";
   detail: string;
 }
+
+export interface GitHubRepoItem {
+  id: number;
+  full_name: string;
+  name: string;
+  clone_url: string;
+  private: boolean;
+  default_branch: string;
+  updated_at: string;
+}
+
+export interface GitHubReposResponse {
+  connected: boolean;
+  username: string;
+  repos: GitHubRepoItem[];
+}
+
+export interface NativePickResponse {
+  supported: boolean;
+  cancelled: boolean;
+  path: string | null;
+  detail?: string;
+}

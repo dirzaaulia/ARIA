@@ -1,5 +1,10 @@
 import { req } from "./http";
-import type { AndroidDeviceItem, ScheduledMissionItem } from "./opsTypes";
+import type {
+  AndroidDeviceItem,
+  GitHubReposResponse,
+  NativePickResponse,
+  ScheduledMissionItem,
+} from "./opsTypes";
 import type { RegisteredModelItem } from "./types";
 
 export const ariaOpsApi = {
@@ -45,4 +50,11 @@ export const ariaOpsApi = {
       `/api/conversations/${encodeURIComponent(conversationId)}/pr`,
       { method: "POST", body: JSON.stringify({ title, body }) }
     ),
+  pickNativeFolder: () => req<NativePickResponse>("/api/workspaces/pick-folder", { method: "POST" }),
+  listGitHubRepos: () => req<GitHubReposResponse>("/api/github/repos"),
+  saveGitHubToken: (token: string) =>
+    req<{ connected: boolean; username: string }>("/api/github/token", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
 };
