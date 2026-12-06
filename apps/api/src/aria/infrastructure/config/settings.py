@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     work_privacy_mode: bool = False
     work_strict_local_only: bool = False
     allowed_providers: str = (
-        "gemini,groq,openrouter,nvidia,cloudflare,zai,kilo,opencode,nous,llm7,ollama,corporate"
+        "gemini,groq,openrouter,nvidia,cloudflare,zai,kilo,opencode,llm7,ollama,corporate"
     )
     allowed_models: str = ""
     allowed_mcp_servers: str = ""
@@ -73,7 +73,6 @@ class Settings(BaseSettings):
     cloudflare_account_id: str = ""
     zai_api_key: str = ""
     kilo_api_key: str = ""
-    nous_api_key: str = ""
     opencode_api_key: str = ""
     llm7_api_key: str = ""
 
@@ -140,7 +139,6 @@ class ProviderKeys(BaseSettings):
     cloudflare_account_id: str = ""
     zai_api_key: str = ""
     kilo_api_key: str = ""
-    nous_api_key: str = ""
     opencode_api_key: str = ""
     llm7_api_key: str = ""
 
@@ -148,7 +146,7 @@ class ProviderKeys(BaseSettings):
 _KEY_FIELDS = (
     "gemini_api_key", "groq_api_key", "openrouter_api_key",
     "nvidia_api_key", "cloudflare_api_token", "cloudflare_account_id", "zai_api_key",
-    "kilo_api_key", "nous_api_key", "opencode_api_key", "llm7_api_key",
+    "kilo_api_key", "opencode_api_key", "llm7_api_key",
 )
 
 

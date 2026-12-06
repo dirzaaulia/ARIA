@@ -15,7 +15,6 @@ DEFAULT_WORK_ALLOWED_PROVIDERS: frozenset[str] = frozenset(
         "zai",
         "kilo",
         "opencode",
-        "nous",
         "llm7",
         "ollama",
         "corporate",

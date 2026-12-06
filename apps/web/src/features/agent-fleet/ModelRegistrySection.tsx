@@ -20,8 +20,7 @@ const GATEWAY_RANK: Record<string, number> = {
   corporate: 8,
   kilo: 9,
   opencode: 10,
-  nous: 11,
-  llm7: 12,
+  llm7: 11,
 };
 
 function statusTone(status: RegisteredModelItem["status"]): string {

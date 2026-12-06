@@ -76,10 +76,6 @@ GATEWAY_SPECS: tuple[GatewaySpec, ...] = (
         default_models=("big-pickle", "mimo-v2.6-flash-free", "deepseek-v4.1-flash-free"),
     ),
     GatewaySpec(
-        "nous", "Nous Portal", "https://inference-api.nousresearch.com/v1", "B", "nous_api_key",
-        default_models=("hermes-4-70b",),
-    ),
-    GatewaySpec(
         "llm7", "LLM7.io", "https://api.llm7.io/v1", "B", "llm7_api_key",
         allows_anonymous_catalog=True, allows_anonymous_chat=True,
         default_trust_tier=ModelTrustTier.UNTRUSTED_STEALTH, default_models=("default",),
