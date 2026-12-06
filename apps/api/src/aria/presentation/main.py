@@ -29,6 +29,7 @@ from aria.presentation.routers import (
     github_pr,
     github_repos,
     missions,
+    openai_gateway,
     ops,
     passkey_routes,
     schedules,
@@ -88,6 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_routes.router)
     app.include_router(passkey_routes.public_router)
     app.include_router(passkey_routes.protected_router)
+    app.include_router(openai_gateway.router)
     app.include_router(ops.ws_router)
     auth_deps = [Depends(verify_api_token)]
     for router in (

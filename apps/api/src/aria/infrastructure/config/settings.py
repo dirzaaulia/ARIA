@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8765
     api_token: str = ""
+    gateway_tokens: str = ""
     require_auth_on_remote: bool = True
     trusted_proxy_emails: str = ""
     cf_access_team_domain: str = ""
