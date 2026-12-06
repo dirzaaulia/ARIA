@@ -157,6 +157,8 @@ class PostgresModelRegistryRepo:
         benchmark_score: float,
         category_scores: dict[str, float],
         avg_latency_ms: float,
+        preserve_benchmark: bool = False,
+        health_score: float | None = None,
     ) -> None:
         now = datetime.now(UTC)
         async with self._sf() as s:
@@ -164,10 +166,17 @@ class PostgresModelRegistryRepo:
             if row is None:
                 return
             row.status = status.value
-            row.benchmark_score = benchmark_score
-            row.category_scores = category_scores
-            row.avg_latency_ms = avg_latency_ms
-            row.last_verified = now
+            if health_score is not None:
+                row.health_score = health_score
+            elif preserve_benchmark:
+                row.health_score = max(10.0, float(row.health_score) - 25.0)
+            else:
+                row.health_score = 100.0
+            if not preserve_benchmark:
+                row.benchmark_score = benchmark_score
+                row.category_scores = category_scores
+                row.avg_latency_ms = avg_latency_ms
+                row.last_verified = now
             row.updated_at = now
             await s.commit()
 

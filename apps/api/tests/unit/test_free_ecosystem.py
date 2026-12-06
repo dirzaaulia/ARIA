@@ -65,12 +65,18 @@ class FakeRegistryRepo:
         benchmark_score: float,
         category_scores: dict[str, float],
         avg_latency_ms: float,
+        preserve_benchmark: bool = False,
+        health_score: float | None = None,
     ) -> None:
         if m := self.items.get(registry_id):
             m.status = status
-            m.benchmark_score = benchmark_score
-            m.category_scores = category_scores
-            m.avg_latency_ms = avg_latency_ms
+            m.health_score = health_score if health_score is not None else (
+                max(10.0, m.health_score - 25.0) if preserve_benchmark else 100.0
+            )
+            if not (preserve_benchmark and m.last_verified is not None) and not preserve_benchmark:
+                m.benchmark_score = benchmark_score
+                m.category_scores = category_scores
+                m.avg_latency_ms = avg_latency_ms
 
 
 def test_trust_isolation_policy_blocks_stealth_on_private_context() -> None:
@@ -159,9 +165,20 @@ async def test_qualification_promotes_model_and_updates_latency(monkeypatch: pyt
     async def fake_compat(
         url: str, key: str, model_id: str, system: str, prompt: str, pid: str, timeout_s: float = 30.0
     ) -> dict[str, Any]:
-        if "is_even" in prompt:
-            return {"content": "def is_even(n: int) -> bool:\n    return n % 2 == 0", "latency_ms": 120.0}
-        return {"content": '{"ok": true, "score": 1}', "latency_ms": 120.0}
+        if "merge_intervals" in prompt:
+            code = (
+                "def merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n"
+                "    if not intervals:\n        return []\n"
+                "    intervals.sort()\n    res = [intervals[0]]\n"
+                "    for s, e in intervals[1:]:\n"
+                "        if s <= res[-1][1]:\n            res[-1][1] = max(res[-1][1], e)\n"
+                "        else:\n            res.append([s, e])\n"
+                "    return res"
+            )
+            return {"content": code, "latency_ms": 120.0}
+        if "Compute (17 * 6)" in prompt:
+            return {"content": "ANSWER: 83\nPARITY: odd", "latency_ms": 120.0}
+        return {"content": '{"intent": "bugfix", "priority": 4, "files": ["auth.py"]}', "latency_ms": 120.0}
 
     async def fake_tools(
         url: str,

@@ -90,6 +90,8 @@ describe("ModelRegistrySection", () => {
     renderSection();
     expect(await screen.findByText("TRUSTED")).toBeTruthy();
     expect(screen.getByText("UNTRUSTED_STEALTH")).toBeTruthy();
+    expect(screen.getByText(/bench N\/A/)).toBeTruthy();
+    expect(screen.getByText(/bench 95%/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Hunt & Discover Models/i }));
     await waitFor(() => {

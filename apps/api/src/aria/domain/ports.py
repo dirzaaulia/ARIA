@@ -162,6 +162,8 @@ class ModelRegistryPort(Protocol):
         benchmark_score: float,
         category_scores: dict[str, float],
         avg_latency_ms: float,
+        preserve_benchmark: bool = False,
+        health_score: float | None = None,
     ) -> None: ...
 
 

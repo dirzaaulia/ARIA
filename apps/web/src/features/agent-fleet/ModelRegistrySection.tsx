@@ -165,11 +165,23 @@ export function ModelRegistrySection() {
                   </span>
                 </div>
                 <div className="text-[10px] font-mono text-zinc-500">
-                  health {Math.round(m.health_score)}% · bench {Math.round(m.benchmark_score)}% ·{" "}
-                  {typeof m.category_scores?.tool_calling === "number"
-                    ? `tools ${Math.round(m.category_scores.tool_calling)}% · `
-                    : ""}
-                  latency {Math.round(m.avg_latency_ms)}ms
+                  {(() => {
+                    const hasBench =
+                      Boolean(m.last_verified) ||
+                      m.benchmark_score > 0 ||
+                      Object.keys(m.category_scores ?? {}).length > 0;
+                    const benchText = hasBench ? `${Math.round(m.benchmark_score)}%` : "N/A";
+                    const latencyText = m.avg_latency_ms > 0 ? `${Math.round(m.avg_latency_ms)}ms` : "N/A";
+                    return (
+                      <>
+                        health {Math.round(m.health_score)}% · bench {benchText} ·{" "}
+                        {typeof m.category_scores?.tool_calling === "number"
+                          ? `tools ${Math.round(m.category_scores.tool_calling)}% · `
+                          : ""}
+                        latency {latencyText}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
