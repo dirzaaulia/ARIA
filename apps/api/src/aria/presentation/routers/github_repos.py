@@ -1,7 +1,10 @@
 """GitHub PAT authentication and repository listing routes ($0)."""
 
 import os
+import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,14 +15,42 @@ from pydantic import BaseModel, Field
 from aria.presentation.container import AppContainer
 
 router = APIRouter(prefix="/api/github", tags=["GitHub"])
+_gh_cli_cache: dict[str, Any] = {"at": 0.0, "tok": ""}
+_GH_CLI_TTL_SECONDS = 60.0
 
 
 class GitHubTokenRequest(BaseModel):
     token: str = Field(..., min_length=1)
 
 
+def clear_gh_cli_cache() -> None:
+    _gh_cli_cache["at"], _gh_cli_cache["tok"] = 0.0, ""
+
+
+def _read_gh_cli_token() -> str:
+    now = time.monotonic()
+    if now - float(_gh_cli_cache["at"]) < _GH_CLI_TTL_SECONDS:
+        return str(_gh_cli_cache["tok"])
+    gh = shutil.which("gh")
+    if not gh:
+        _gh_cli_cache["at"], _gh_cli_cache["tok"] = now, ""
+        return ""
+    try:
+        res = subprocess.run([gh, "auth", "token"], capture_output=True, text=True, timeout=3.0)
+        tok = res.stdout.strip() if res.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        tok = ""
+    _gh_cli_cache["at"], _gh_cli_cache["tok"] = now, tok
+    return tok
+
+
 def resolve_github_token(c: AppContainer) -> str:
-    return (c.settings.github_token or os.environ.get("GITHUB_TOKEN", "")).strip()
+    direct = (
+        c.settings.github_token
+        or os.environ.get("ARIA_GITHUB_TOKEN", "")
+        or os.environ.get("GITHUB_TOKEN", "")
+    ).strip()
+    return direct or _read_gh_cli_token()
 
 
 def _persist_github_token(token: str) -> None:
