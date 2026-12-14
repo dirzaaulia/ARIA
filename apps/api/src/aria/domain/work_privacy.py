@@ -32,6 +32,9 @@ class WorkPrivacyConfig:
     allowed_mcp_servers: frozenset[str] = frozenset()
     protected_branches: frozenset[str] = DEFAULT_PROTECTED_BRANCHES
     allow_cloud_voice: bool = False
+    # Anonymous/stealth gateways (Kilo, OpenCode Zen, LLM7, *stealth* models) have no
+    # published data-retention terms, so code never goes to them unless opted in.
+    allow_untrusted_stealth: bool = False
 
 
 def parse_csv_set(raw: str) -> frozenset[str]:
@@ -58,6 +61,8 @@ def is_gateway_allowed(
     *,
     is_stealth: bool = False,
 ) -> bool:
+    if is_stealth and not cfg.allow_untrusted_stealth:
+        return False
     if not cfg.enabled:
         return True
     gw = normalize_gateway_id(gateway_id)

@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     allowed_workspace_roots: str = ""
     protected_git_branches: str = "main,master,develop"
     allow_cloud_voice_in_work_mode: bool = False
+    allow_untrusted_stealth_models: bool = False
     ollama_base_url: str = ""
     ollama_models: str = "qwen2.5-coder:14b,qwen2.5-coder:7b"
     corporate_base_url: str = ""
@@ -118,6 +119,7 @@ class Settings(BaseSettings):
             allowed_mcp_servers=parse_csv_set(self.allowed_mcp_servers),
             protected_branches=parse_csv_set(self.protected_git_branches),
             allow_cloud_voice=self.allow_cloud_voice_in_work_mode,
+            allow_untrusted_stealth=self.allow_untrusted_stealth_models,
         )
 
     def parse_allowed_workspace_roots(self) -> tuple[Path, ...]:

@@ -53,6 +53,7 @@ def test_work_privacy_filters_router_candidates_and_prioritizes_ollama() -> None
         groq_api_key="gsk_test",
         gemini_api_key="AIzaTestKey",
         openrouter_api_key="sk-or-test",
+        allow_untrusted_stealth_models=True,
     )
     privacy = settings.build_work_privacy_config()
     now = datetime.now(UTC)
@@ -187,3 +188,12 @@ def test_groovy_gradle_detection_and_voice_blocked_in_work_mode(tmp_path: Path) 
     resp = client.post("/api/voice/synthesize", json={"text": "hello world"})
     assert resp.status_code == 403
     assert "ollama" in GATEWAY_BY_ID
+
+
+def test_untrusted_stealth_gateways_are_opt_in() -> None:
+    default = WorkPrivacyConfig()
+    assert is_gateway_allowed(default, "llm7", "default", is_stealth=True) is False
+    assert is_gateway_allowed(default, "groq", "openai/gpt-oss-120b") is True
+    opted_in = WorkPrivacyConfig(allow_untrusted_stealth=True)
+    assert is_gateway_allowed(opted_in, "llm7", "default", is_stealth=True) is True
+    assert Settings().build_work_privacy_config().allow_untrusted_stealth is False

@@ -162,7 +162,7 @@ def format_provider_status(settings: Settings, breaker: Any) -> list[dict[str, A
                 "circuit_state": snap["state"],
                 "failures": snap["failures"],
                 "last_error": snap["last_error"],
-                "privacy_blocked": privacy.enabled and not allowed,
+                "privacy_blocked": not allowed,
             }
         )
     return out

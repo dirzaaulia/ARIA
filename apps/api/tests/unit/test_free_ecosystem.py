@@ -70,8 +70,10 @@ class FakeRegistryRepo:
     ) -> None:
         if m := self.items.get(registry_id):
             m.status = status
-            m.health_score = health_score if health_score is not None else (
-                max(10.0, m.health_score - 25.0) if preserve_benchmark else 100.0
+            m.health_score = (
+                health_score
+                if health_score is not None
+                else (max(10.0, m.health_score - 25.0) if preserve_benchmark else 100.0)
             )
             if not (preserve_benchmark and m.last_verified is not None) and not preserve_benchmark:
                 m.benchmark_score = benchmark_score
@@ -120,7 +122,9 @@ def test_classify_failure_policies() -> None:
 @pytest.mark.asyncio
 async def test_discovery_engine_kilo_and_opencode_stealth(monkeypatch: pytest.MonkeyPatch) -> None:
     repo = FakeRegistryRepo()
-    cfg = Settings(gemini_api_key="", groq_api_key="", openrouter_api_key="")
+    cfg = Settings(
+        gemini_api_key="", groq_api_key="", openrouter_api_key="", allow_untrusted_stealth_models=True
+    )
     engine = ModelDiscoveryEngine(cfg, registry=repo)
 
     async def fake_get(self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
@@ -160,7 +164,9 @@ async def test_qualification_promotes_model_and_updates_latency(monkeypatch: pyt
         status=ModelLifecycle.DISCOVERED,
     )
     repo = FakeRegistryRepo([model])
-    svc = ModelQualificationService(Settings(opencode_api_key="zen-test"), repo)
+    svc = ModelQualificationService(
+        Settings(opencode_api_key="zen-test", allow_untrusted_stealth_models=True), repo
+    )
 
     async def fake_compat(
         url: str, key: str, model_id: str, system: str, prompt: str, pid: str, timeout_s: float = 30.0
@@ -233,7 +239,12 @@ async def test_router_isolates_untrusted_stealth_when_private_context_present(
     )
     repo = FakeRegistryRepo([stealth, trusted])
     router = ZeroCostLLMRouter(
-        Settings(gemini_api_key="", groq_api_key="gsk-ok", openrouter_api_key=""),
+        Settings(
+            gemini_api_key="",
+            groq_api_key="gsk-ok",
+            openrouter_api_key="",
+            allow_untrusted_stealth_models=True,
+        ),
         registry=repo,
     )
     seen_providers: list[str] = []
