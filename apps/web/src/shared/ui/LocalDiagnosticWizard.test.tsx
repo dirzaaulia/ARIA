@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ariaApi } from "@/shared/api/client";
+import { INSTALLER_RAW_BASE } from "./installCommands";
 import { LocalDiagnosticWizard } from "./LocalDiagnosticWizard";
 import { PREFER_REMOTE_KEY } from "./useAutoLocalDiagnosis";
 
@@ -18,7 +19,7 @@ describe("LocalDiagnosticWizard", () => {
 
     render(<LocalDiagnosticWizard open={true} onClose={onClose} onConnected={vi.fn()} />);
     expect(await screen.findByText(/Waiting for local runner on 127\.0\.0\.1:8765/i)).toBeTruthy();
-    expect(screen.getByText(/raw\.githubusercontent\.com\/dirzaaulia\/ARIA\/.*install\.sh/i)).toBeTruthy();
+    expect(screen.getByText((text) => text.startsWith('f="$(mktemp)"') && text.includes(`${INSTALLER_RAW_BASE}/install.sh`))).toBeTruthy();
     const dlLink = screen.getByRole("link", { name: /Download 1-Click Installer/i });
     expect(dlLink.getAttribute("href")).toBe("/ARIA-Setup-macOS.command");
 
