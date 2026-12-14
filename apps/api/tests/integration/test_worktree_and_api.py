@@ -52,6 +52,7 @@ def test_git_worktree_isolation_diff_and_merge(tmp_path: Path) -> None:
     assert (tmp_path / "new_file.py").exists()
 
 
+@pytest.mark.requires_postgres
 @pytest.mark.asyncio
 async def test_postgres_pgvector_lifespan_roundtrip() -> None:
     settings = get_settings()

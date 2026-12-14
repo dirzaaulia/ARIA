@@ -65,6 +65,24 @@ uv run aria open --start
 
 ---
 
+## Install the Local Runner (Zero-Clone)
+
+The installers are fetched from this public repo, **not** from `aria.dirzaaulia.com`: the web origin is behind Cloudflare Access, which answers unauthenticated `curl`/`irm` with an HTML sign-in page. Each command downloads to a file, refuses anything that is not the script, and only then runs it. `install.sh` and `install.ps1` refuse to run when piped (`curl … | bash`, `irm … | iex`).
+
+```bash
+# macOS / Linux
+f="$(mktemp)"; if curl -fsSL 'https://raw.githubusercontent.com/dirzaaulia/ARIA/master/apps/web/public/install.sh' -o "$f" && head -n1 "$f" | grep -q '^#!' && ! grep -qi '<html' "$f"; then bash "$f"; else echo 'A.R.I.A.: download failed or is not a shell script; nothing was run.' >&2; fi; rm -f "$f"
+```
+
+```powershell
+# Windows (PowerShell)
+$f = Join-Path $env:TEMP 'aria-install.ps1'; Invoke-WebRequest 'https://raw.githubusercontent.com/dirzaaulia/ARIA/master/apps/web/public/install.ps1' -UseBasicParsing -OutFile $f; if (-not ((Get-Content $f -TotalCount 1) -like '# A.R.I.A.*')) { Remove-Item $f; throw 'A.R.I.A.: download is not the installer script; nothing was run.' }; powershell -NoProfile -ExecutionPolicy Bypass -File $f; Remove-Item $f
+```
+
+The same commands are shown (with a Copy button) in the Control Center's local setup wizard, which also offers the 1-click `ARIA-Setup-*.command` / `.cmd` launchers.
+
+---
+
 ## Verification Gates
 
 ```bash

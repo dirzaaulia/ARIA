@@ -5,18 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { ariaApi, getApiToken, isLocalDirectMode, setApiBaseUrl, setApiToken } from "@/shared/api/client";
 import type { SystemDiagnosis } from "@/shared/api/types";
 import { DiagChecklist } from "./DiagChecklist";
+import { type ClientOs, detectClientOs, installCommand, installerDownloadHref } from "./installCommands";
 import { setPreferRemoteHost } from "./useAutoLocalDiagnosis";
 import { WirelessPhoneWizard } from "./WirelessPhoneWizard";
 
 const LOCAL_URL = "http://127.0.0.1:8765";
-
-function detectClientOs(): "macOS" | "Windows" | "Linux" {
-  if (typeof navigator === "undefined") return "macOS";
-  const ua = navigator.userAgent.toLowerCase();
-  if (ua.includes("win")) return "Windows";
-  if (ua.includes("mac")) return "macOS";
-  return "Linux";
-}
 
 export function LocalDiagnosticWizard({
   open,
@@ -27,7 +20,7 @@ export function LocalDiagnosticWizard({
   onClose: () => void;
   onConnected: () => void;
 }) {
-  const [osName, setOsName] = useState<"macOS" | "Windows" | "Linux">("macOS");
+  const [osName, setOsName] = useState<ClientOs>("macOS");
   const [probeState, setProbeState] = useState<"checking" | "online" | "offline">("checking");
   const [healthInfo, setHealthInfo] = useState<{ os?: string; work_privacy_mode?: boolean } | null>(null);
   const [diag, setDiag] = useState<SystemDiagnosis | null>(null);
@@ -88,12 +81,8 @@ export function LocalDiagnosticWizard({
 
   if (!open) return null;
 
-  const installCmd =
-    osName === "Windows"
-      ? "irm https://aria.dirzaaulia.com/install.ps1 | iex"
-      : "curl -fsSL https://aria.dirzaaulia.com/install.sh | bash";
-  const downloadHref =
-    osName === "Windows" ? "/ARIA-Setup-Windows.cmd" : osName === "macOS" ? "/ARIA-Setup-macOS.command" : "";
+  const installCmd = installCommand(osName);
+  const downloadHref = installerDownloadHref(osName);
 
   const connectAndDiagnose = async () => {
     setPreferRemoteHost(false);

@@ -12,8 +12,8 @@ jobs:
       run:
         working-directory: apps/api
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.13"
       - name: Install dependencies
@@ -24,8 +24,8 @@ jobs:
         run: uv run ruff check src tests
       - name: Pyright strict typecheck
         run: uv run pyright
-      - name: Pytest suite
-        run: uv run pytest
+      - name: Pytest suite (no database)
+        run: uv run pytest -m "not requires_postgres"
 
   postgres-smoke:
     runs-on: ubuntu-latest
@@ -49,8 +49,8 @@ jobs:
     env:
       ARIA_DATABASE_URL: postgresql://aria:aria_ci_password@127.0.0.1:5432/aria
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.13"
       - name: Install dependencies
@@ -59,6 +59,8 @@ jobs:
         run: |
           uv run alembic upgrade head
           uv run alembic check
+      - name: Postgres integration tests
+        run: uv run pytest -m requires_postgres
       - name: Verify live /health/ready probe
         run: |
           uv run python -c "
@@ -76,8 +78,8 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
