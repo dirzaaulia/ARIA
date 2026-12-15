@@ -21,7 +21,7 @@ export function DiagChecklist({
     <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
       <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
         <span>{diag.summary}</span>
-        <span className={diag.service_installed ? "text-emerald-400" : "text-zinc-500"}>
+        <span className={diag.service_installed ? "text-emerald-400" : "text-zinc-400"}>
           Auto-Start: {diag.service_installed ? "ON" : "OFF"}
         </span>
       </div>
@@ -34,7 +34,7 @@ export function DiagChecklist({
             <StatusIcon status={chk.status} />
             <div className="min-w-0">
               <div className="font-mono font-semibold text-zinc-200">{chk.label}</div>
-              <div className="text-[10px] font-mono text-zinc-500 truncate">{chk.detail}</div>
+              <div className="text-[10px] font-mono text-zinc-400 truncate">{chk.detail}</div>
             </div>
           </div>
           {chk.fix_cmd && (

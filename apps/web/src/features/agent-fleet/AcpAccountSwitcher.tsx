@@ -184,7 +184,7 @@ export function AcpAccountSwitcher() {
               ))}
           </div>
 
-          <div className="px-1.5 pt-1 text-[10px] font-mono text-zinc-500 border-t border-zinc-800/80">
+          <div className="px-1.5 pt-1 text-[10px] font-mono text-zinc-400 border-t border-zinc-800/80">
             Manual switch · auto fallback uses $0 REST models
           </div>
         </div>

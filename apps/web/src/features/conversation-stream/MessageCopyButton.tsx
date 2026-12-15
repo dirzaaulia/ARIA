@@ -37,7 +37,7 @@ export function MessageCopyButton({ text, label = "Copy", className }: MessageCo
         "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono transition cursor-pointer",
         copied
           ? "text-emerald-300 bg-emerald-950/60 border border-emerald-800/70"
-          : "text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/80 border border-transparent",
+          : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/80 border border-transparent",
         className
       )}
     >

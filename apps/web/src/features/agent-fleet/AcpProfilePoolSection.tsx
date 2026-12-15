@@ -106,7 +106,7 @@ export function AcpProfilePoolSection() {
       )}
 
       {isLoading ? (
-        <div className="text-xs font-mono text-zinc-500">Loading ACP accounts...</div>
+        <div className="text-xs font-mono text-zinc-400">Loading ACP accounts...</div>
       ) : (
         <div className="space-y-1.5">
           {profiles.map((p) => {
@@ -125,7 +125,7 @@ export function AcpProfilePoolSection() {
                     <span
                       className={cn(
                         "px-1.5 py-0.5 rounded font-mono text-[10px] uppercase font-semibold",
-                        p.enabled ? "bg-emerald-500/20 text-emerald-300" : "bg-zinc-900 text-zinc-500"
+                        p.enabled ? "bg-emerald-500/20 text-emerald-300" : "bg-zinc-900 text-zinc-400"
                       )}
                     >
                       {p.enabled ? "ACTIVE" : "STANDBY"}
@@ -141,7 +141,7 @@ export function AcpProfilePoolSection() {
                     </span>
                   </div>
 
-                  <div className="text-[10px] font-mono text-zinc-500 truncate">
+                  <div className="text-[10px] font-mono text-zinc-400 truncate">
                     dir={p.app_data_dir} · fails={p.consecutive_failures}
                     {p.quota_warning ? ` · ${p.quota_warning}` : p.last_error ? ` · ${p.last_error.slice(0, 60)}` : ""}
                   </div>

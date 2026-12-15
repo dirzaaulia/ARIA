@@ -36,7 +36,7 @@ export function ContextObservabilityPanel() {
             {JSON.stringify(latestContext.payload, null, 2)}
           </pre>
         ) : (
-          <div className="text-xs text-zinc-500">Dispatch a mission to inspect exact context delivered.</div>
+          <div className="text-xs text-zinc-400">Dispatch a mission to inspect exact context delivered.</div>
         )}
       </section>
 
@@ -60,7 +60,7 @@ export function ContextObservabilityPanel() {
           </div>
         </div>
         <div className="space-y-2">
-          {!memories.length && <div className="text-xs text-zinc-500">No verified memory entries matched yet.</div>}
+          {!memories.length && <div className="text-xs text-zinc-400">No verified memory entries matched yet.</div>}
           {memories.map((m) => (
             <div key={m.id} className="p-2.5 rounded bg-black border border-zinc-900 text-xs space-y-1">
               <div className="flex justify-between font-semibold text-zinc-200">
@@ -78,14 +78,14 @@ export function ContextObservabilityPanel() {
           <Activity className="w-3.5 h-3.5" /> OpenTelemetry Spans (Postgres JSONB)
         </h3>
         <div className="space-y-1.5 font-mono text-[11px]">
-          {!spans.length && <div className="text-zinc-500 font-sans text-xs">No OTel spans recorded yet.</div>}
+          {!spans.length && <div className="text-zinc-400 font-sans text-xs">No OTel spans recorded yet.</div>}
           {spans.map((sp) => (
             <div
               key={sp.id}
               className="flex items-center justify-between p-2 rounded bg-black border border-zinc-900"
             >
               <span className="text-zinc-200">{sp.name}</span>
-              <span className="text-zinc-500">{sp.mission_id}</span>
+              <span className="text-zinc-400">{sp.mission_id}</span>
               <span className="text-emerald-400">{sp.duration_ms} ms</span>
             </div>
           ))}

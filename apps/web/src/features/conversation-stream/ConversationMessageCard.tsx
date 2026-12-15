@@ -33,7 +33,7 @@ export function ConversationMessageCard({
       )}
     >
       <div className="flex items-center justify-between gap-2 mb-1.5">
-        <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-500">
+        <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400">
           <span className="uppercase font-semibold text-zinc-400">{m.role}</span>
           <span>{new Date(m.created_at).toLocaleTimeString()}</span>
         </div>
@@ -43,7 +43,7 @@ export function ConversationMessageCard({
               type="button"
               onClick={() => onToggleSpeak(m.content)}
               title="Speak response ($0 Edge-TTS)"
-              className="p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+              className="p-1 rounded text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
             >
               {isSpeaking ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
             </button>

@@ -28,7 +28,7 @@ export function FleetPanel() {
     enabled: Boolean(selectedMcp),
   });
 
-  if (!fleet) return <div className="p-6 text-xs text-zinc-500">Probing agent fleet...</div>;
+  if (!fleet) return <div className="p-6 text-xs text-zinc-400">Probing agent fleet...</div>;
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-4">
@@ -49,7 +49,7 @@ export function FleetPanel() {
                 {ag.available ? ag.protocol : "UNAVAILABLE"}
               </span>
             </div>
-            <div className="text-[11px] font-mono text-zinc-500">{ag.notes}</div>
+            <div className="text-[11px] font-mono text-zinc-400">{ag.notes}</div>
             <div className="flex flex-wrap gap-1 pt-1">
               {ag.roles.map((r) => (
                 <span key={r} className="px-1.5 py-0.5 rounded bg-zinc-900 text-[10px] font-mono text-zinc-300">
@@ -77,7 +77,7 @@ export function FleetPanel() {
         {showCatalog && (
           <div className="p-3 rounded bg-black border border-zinc-900 text-[11px] font-mono space-y-1.5">
             {catalogLoading ? (
-              <div className="text-zinc-500">Querying Gemini, Groq & OpenRouter :free...</div>
+              <div className="text-zinc-400">Querying Gemini, Groq & OpenRouter :free...</div>
             ) : liveCatalog ? (
               Object.entries(liveCatalog).map(([prov, models]) => (
                 <div key={prov}>
@@ -178,7 +178,7 @@ export function FleetPanel() {
                       mcpTools.map((t) => (
                         <div key={t.name}>
                           <span className="text-sky-400">{t.name}</span>
-                          {t.description && <span className="text-zinc-500"> — {t.description}</span>}
+                          {t.description && <span className="text-zinc-400"> — {t.description}</span>}
                         </div>
                       ))
                     ) : (
@@ -190,7 +190,7 @@ export function FleetPanel() {
             ))}
           </div>
         ) : (
-          <div className="p-3 rounded bg-black border border-zinc-900 text-xs font-mono text-zinc-500">
+          <div className="p-3 rounded bg-black border border-zinc-900 text-xs font-mono text-zinc-400">
             No MCP servers configured (add mcp_servers.json)
           </div>
         )}

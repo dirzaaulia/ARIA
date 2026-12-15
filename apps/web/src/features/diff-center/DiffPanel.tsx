@@ -170,7 +170,7 @@ export function DiffPanel() {
         <div className="flex-1 flex overflow-hidden">
           <div className="w-60 border-r border-zinc-800/80 bg-[#070709] overflow-y-auto p-1.5 space-y-0.5 font-mono text-[11px]">
             {!files.length && (
-              <div className="p-2 text-zinc-500 font-sans">
+              <div className="p-2 text-zinc-400 font-sans">
                 {isLoading ? "Loading diff..." : "Working tree clean"}
               </div>
             )}

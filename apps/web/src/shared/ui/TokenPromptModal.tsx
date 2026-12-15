@@ -93,7 +93,7 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
             type="button"
             onClick={onClose}
             aria-label="Close token modal"
-            className="text-zinc-500 hover:text-zinc-200 cursor-pointer"
+            className="text-zinc-400 hover:text-zinc-200 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -158,7 +158,7 @@ export function TokenPromptModal({ open, onClose, onSaved }: Props) {
               onSaved();
               onClose();
             }}
-            className="text-xs text-zinc-500 hover:text-rose-400 cursor-pointer"
+            className="text-xs text-zinc-400 hover:text-rose-400 cursor-pointer"
           >
             Clear Token
           </button>

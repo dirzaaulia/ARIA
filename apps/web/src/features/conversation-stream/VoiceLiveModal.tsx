@@ -107,7 +107,7 @@ export function VoiceLiveModal({
               {lang}
             </button>
           </div>
-          <button type="button" onClick={onClose} className="text-zinc-500 hover:text-white cursor-pointer">
+          <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>

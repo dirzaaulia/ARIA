@@ -106,7 +106,7 @@ export function ConversationPanel() {
 
   if (!activeWorkspaceId) {
     return (
-      <div className="h-full flex items-center justify-center text-zinc-500 text-xs">
+      <div className="h-full flex items-center justify-center text-zinc-400 text-xs">
         Add or select a Workspace Folder on the left to start chatting.
       </div>
     );
@@ -116,7 +116,7 @@ export function ConversationPanel() {
     <div className="h-full flex flex-col overflow-hidden">
       <div className="px-4 py-2 border-b border-zinc-800/80 bg-[#08080a] flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[10px] font-mono text-zinc-500 truncate">
+          <div className="text-[10px] font-mono text-zinc-400 truncate">
             {activeWorkspaceId} {activeConv ? `/ ${activeConv.id}` : "/ New Thread"}
           </div>
           <h2 className="text-xs font-semibold text-white truncate">
@@ -150,7 +150,7 @@ export function ConversationPanel() {
       <div className="flex-1 overflow-y-auto px-4 py-4">
         <div className="max-w-3xl mx-auto space-y-4">
           {!messages.length && !runningMission && (
-            <div className="py-12 text-center text-zinc-500 text-xs space-y-1">
+            <div className="py-12 text-center text-zinc-400 text-xs space-y-1">
               <p className="text-zinc-300 font-medium">A.R.I.A. Workspace Thread</p>
               <p>Read-only exploration auto-runs cleanly; code edits stay isolated in Git Worktrees.</p>
             </div>
@@ -173,7 +173,7 @@ export function ConversationPanel() {
                   <span>assistant · streaming</span>
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="text-zinc-500">{runningMission.status}</span>
+                  <span className="text-zinc-400">{runningMission.status}</span>
                   <button
                     type="button"
                     onClick={() => cancelMut.mutate(runningMission.id)}
@@ -194,7 +194,7 @@ export function ConversationPanel() {
               {liveText ? (
                 <CollapsibleResponseBody content={liveText} isStreaming />
               ) : (
-                <p className="text-xs text-zinc-500 italic">A.R.I.A. is working...</p>
+                <p className="text-xs text-zinc-400 italic">A.R.I.A. is working...</p>
               )}
             </div>
           )}

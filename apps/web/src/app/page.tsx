@@ -169,7 +169,7 @@ export default function ControlCenterPage() {
               <ShieldCheck className="w-3 h-3" /> {fleet.privacy.strict_local_only ? "STRICT OFFLINE" : "WORK SAFE"}
             </span>
           )}
-          <span className="hidden xl:inline text-[11px] font-mono text-zinc-500">
+          <span className="hidden xl:inline text-[11px] font-mono text-zinc-400">
             Workspace Control Plane · $0 · {wsStatus}
           </span>
         </div>

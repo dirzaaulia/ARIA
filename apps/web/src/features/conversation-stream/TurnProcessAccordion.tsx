@@ -138,7 +138,7 @@ export function TurnProcessAccordion({
           {isRunning ? (
             <Loader2 className="w-3 h-3 animate-spin text-sky-400 flex-shrink-0" />
           ) : (
-            <Brain className="w-3 h-3 text-zinc-500 flex-shrink-0" />
+            <Brain className="w-3 h-3 text-zinc-400 flex-shrink-0" />
           )}
           <span className="truncate">
             {isRunning ? "Thinking & running tools..." : "Thought & Tools"}
@@ -150,7 +150,7 @@ export function TurnProcessAccordion({
             </span>
           )}
         </span>
-        <span className="text-[10px] text-zinc-500 flex-shrink-0">{open ? "Hide" : "Show"}</span>
+        <span className="text-[10px] text-zinc-400 flex-shrink-0">{open ? "Hide" : "Show"}</span>
       </button>
 
       {open && (
@@ -188,7 +188,7 @@ export function TurnProcessAccordion({
                   className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-zinc-950 border border-zinc-800/80"
                 >
                   <span className="flex items-center gap-1.5 text-zinc-300 truncate">
-                    <Wrench className="w-3 h-3 text-zinc-500 flex-shrink-0" />
+                    <Wrench className="w-3 h-3 text-zinc-400 flex-shrink-0" />
                     <span className="truncate">{t.label}</span>
                   </span>
                   <span

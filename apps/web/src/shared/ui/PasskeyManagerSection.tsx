@@ -54,7 +54,7 @@ export function PasskeyManagerSection({
         <span className="inline-flex items-center gap-1.5">
           <Fingerprint className="w-3.5 h-3.5" /> Owner Passkeys (Biometric)
         </span>
-        <span className="text-zinc-500">{passkeys.length} registered</span>
+        <span className="text-zinc-400">{passkeys.length} registered</span>
       </div>
 
       {passkeys.length > 0 && (
@@ -70,7 +70,7 @@ export function PasskeyManagerSection({
                 disabled={busy}
                 onClick={() => void handleDelete(pk.id)}
                 title="Revoke passkey"
-                className="text-zinc-500 hover:text-rose-400 cursor-pointer disabled:opacity-50"
+                className="text-zinc-400 hover:text-rose-400 cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>

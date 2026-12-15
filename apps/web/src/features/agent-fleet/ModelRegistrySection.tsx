@@ -126,9 +126,9 @@ export function ModelRegistrySection() {
       )}
 
       {isLoading ? (
-        <div className="text-xs text-zinc-500 font-mono">Loading model registry...</div>
+        <div className="text-xs text-zinc-400 font-mono">Loading model registry...</div>
       ) : filtered.length === 0 ? (
-        <div className="text-xs text-zinc-500 font-mono">
+        <div className="text-xs text-zinc-400 font-mono">
           No models match filter &quot;{filter}&quot;. Click &quot;Hunt &amp; Discover Models&quot; to probe Tier A/B gateways.
         </div>
       ) : (
@@ -163,7 +163,7 @@ export function ModelRegistrySection() {
                     {m.status}
                   </span>
                 </div>
-                <div className="text-[10px] font-mono text-zinc-500">
+                <div className="text-[10px] font-mono text-zinc-400">
                   {(() => {
                     const hasBench =
                       Boolean(m.last_verified) ||

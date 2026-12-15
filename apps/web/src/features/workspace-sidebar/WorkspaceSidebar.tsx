@@ -110,7 +110,7 @@ export function WorkspaceSidebar() {
 
           <div className="flex-1 overflow-y-auto p-1.5 space-y-1.5">
             {!workspaces.length && (
-              <div className="p-4 text-center text-xs text-zinc-500">
+              <div className="p-4 text-center text-xs text-zinc-400">
                 No workspace folders yet. Click <span className="text-zinc-300 font-medium">+ Add</span> above
                 to open a local folder or clone a repository.
               </div>
@@ -137,13 +137,13 @@ export function WorkspaceSidebar() {
                       className="flex items-center gap-1.5 truncate flex-1 text-left cursor-pointer"
                     >
                       {isExpanded ? (
-                        <ChevronDown className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
                       ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                        <ChevronRight className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
                       )}
                       <Folder className="w-3.5 h-3.5 text-zinc-300 flex-shrink-0" />
                       <span className="text-xs font-semibold truncate">{ws.name}</span>
-                      <span className="text-[9px] font-mono text-zinc-500 uppercase">{ws.stack}</span>
+                      <span className="text-[9px] font-mono text-zinc-400 uppercase">{ws.stack}</span>
                     </button>
 
                     <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
@@ -157,7 +157,7 @@ export function WorkspaceSidebar() {
                       <button
                         onClick={() => removeWsMut.mutate(ws.id)}
                         title="Remove workspace from A.R.I.A."
-                        className="p-1 text-zinc-500 hover:text-rose-400 rounded hover:bg-zinc-800 cursor-pointer"
+                        className="p-1 text-zinc-400 hover:text-rose-400 rounded hover:bg-zinc-800 cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -169,7 +169,7 @@ export function WorkspaceSidebar() {
                       {!convs.length && (
                         <button
                           onClick={() => createConvMut.mutate(ws.id)}
-                          className="w-full text-left px-2 py-1 text-[11px] text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                          className="w-full text-left px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
                         >
                           + Start first thread in {ws.name}
                         </button>
@@ -190,7 +190,7 @@ export function WorkspaceSidebar() {
                               onClick={() => setConversation(ws.id, c.id)}
                               className="flex items-center gap-1.5 truncate flex-1 text-left cursor-pointer"
                             >
-                              <MessageSquare className="w-3 h-3 flex-shrink-0 text-zinc-500" />
+                              <MessageSquare className="w-3 h-3 flex-shrink-0 text-zinc-400" />
                               <span className="truncate">{c.title}</span>
                               {c.worktree_branch && c.worktree_branch.startsWith("aria/") && (
                                 <GitBranch className="w-2.5 h-2.5 text-emerald-400 flex-shrink-0" />
@@ -199,7 +199,7 @@ export function WorkspaceSidebar() {
                             <button
                               onClick={() => deleteConvMut.mutate({ id: c.id, wsId: ws.id })}
                               title="Delete thread"
-                              className="opacity-0 group-hover/t:opacity-100 p-0.5 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                              className="opacity-0 group-hover/t:opacity-100 p-0.5 text-zinc-400 hover:text-rose-400 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>

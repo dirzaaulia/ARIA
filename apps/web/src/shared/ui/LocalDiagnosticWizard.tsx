@@ -170,7 +170,7 @@ export function LocalDiagnosticWizard({
               </button>
             </div>
             {osName === "macOS" && (
-              <div className="text-[10px] font-mono text-zinc-500">
+              <div className="text-[10px] font-mono text-zinc-400">
                 macOS tip: If downloaded, right-click the .command file -&gt; Open on first run (or use Copy above).
               </div>
             )}

@@ -22,7 +22,7 @@ export function ApprovalPanel() {
 
   if (!approvals.length) {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-zinc-500 text-xs gap-2">
+      <div className="h-full flex flex-col items-center justify-center text-zinc-400 text-xs gap-2">
         <CheckCircle className="w-6 h-6 text-emerald-500/70" />
         <span>No pending approvals. High-risk commands and Mission plans pause here.</span>
       </div>
@@ -39,7 +39,7 @@ export function ApprovalPanel() {
                 <ShieldAlert className="w-4 h-4" />
                 <span>{a.title}</span>
               </div>
-              <div className="text-[11px] font-mono text-zinc-500 mt-1">
+              <div className="text-[11px] font-mono text-zinc-400 mt-1">
                 {a.id} · mission {a.mission_id} · risk={a.risk_level}
               </div>
             </div>

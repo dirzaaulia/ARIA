@@ -99,7 +99,7 @@ export function FileExplorerSection() {
       {activeWorkspaceId && (
         <div className="px-2 pb-1.5 space-y-1">
           <div className="relative">
-            <Search className="w-3 h-3 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2" />
+            <Search className="w-3 h-3 text-zinc-400 absolute left-2 top-1/2 -translate-y-1/2" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}

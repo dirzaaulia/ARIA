@@ -34,7 +34,7 @@ export function GitHubRepoPicker({ onSelectRepo, isCloning }: GitHubRepoPickerPr
   });
 
   if (isLoading) {
-    return <div className="text-[11px] font-mono text-zinc-500">Checking GitHub connection...</div>;
+    return <div className="text-[11px] font-mono text-zinc-400">Checking GitHub connection...</div>;
   }
 
   if (!data?.connected) {
@@ -77,7 +77,7 @@ export function GitHubRepoPicker({ onSelectRepo, isCloning }: GitHubRepoPickerPr
           <FolderGit2 className="w-3.5 h-3.5" /> @{data.username} ({data.repos.length} repos)
         </span>
         <div className="relative flex-1 max-w-52">
-          <Search className="w-3 h-3 text-zinc-500 absolute left-2 top-2" />
+          <Search className="w-3 h-3 text-zinc-400 absolute left-2 top-2" />
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}

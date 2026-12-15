@@ -33,6 +33,7 @@
     "dompurify": ">=3.4.19"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.0.9",
     "@testing-library/react": "^16.3.3",

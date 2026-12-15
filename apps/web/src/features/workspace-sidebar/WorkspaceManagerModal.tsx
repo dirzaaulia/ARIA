@@ -104,7 +104,7 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
           <span className="text-xs font-semibold uppercase tracking-wider text-white">
             Add Workspace
           </span>
-          <button onClick={onClose} className="text-zinc-500 hover:text-white cursor-pointer">
+          <button onClick={onClose} className="text-zinc-400 hover:text-white cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -114,7 +114,7 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
             onClick={() => { setTab("browse"); setErrMsg(""); }}
             className={cn(
               "px-3 py-1.5 text-xs rounded-t-md border-b-2 cursor-pointer",
-              tab === "browse" ? "border-white text-white font-semibold" : "border-transparent text-zinc-500"
+              tab === "browse" ? "border-white text-white font-semibold" : "border-transparent text-zinc-400"
             )}
           >
             Open Local Folder
@@ -123,7 +123,7 @@ export function WorkspaceManagerModal({ open, onClose, onWorkspaceReady }: Works
             onClick={() => { setTab("clone"); setErrMsg(""); }}
             className={cn(
               "px-3 py-1.5 text-xs rounded-t-md border-b-2 cursor-pointer",
-              tab === "clone" ? "border-white text-white font-semibold" : "border-transparent text-zinc-500"
+              tab === "clone" ? "border-white text-white font-semibold" : "border-transparent text-zinc-400"
             )}
           >
             Clone Repository

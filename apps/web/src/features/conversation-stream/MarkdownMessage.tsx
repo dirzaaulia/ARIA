@@ -65,7 +65,7 @@ export function MarkdownMessage({ content }: { content: string }) {
             return (
               <div className="my-2 rounded-lg border border-zinc-800 bg-[#050507] overflow-hidden">
                 <div className="px-3 py-1 bg-zinc-900/80 border-b border-zinc-800 flex items-center justify-between">
-                  <span className="text-[10px] font-mono uppercase text-zinc-500">{lang}</span>
+                  <span className="text-[10px] font-mono uppercase text-zinc-400">{lang}</span>
                   <MessageCopyButton text={code} label="Code" />
                 </div>
                 <pre className="p-3 overflow-x-auto text-[11px] font-mono text-zinc-100 leading-normal">

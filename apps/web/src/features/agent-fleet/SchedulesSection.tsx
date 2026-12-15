@@ -55,7 +55,7 @@ export function SchedulesSection() {
           <Clock className="w-3.5 h-3.5 text-sky-400" />
           Scheduled Automations (Cron)
         </h3>
-        <span className="text-[11px] font-mono text-zinc-500">{schedules.length} jobs</span>
+        <span className="text-[11px] font-mono text-zinc-400">{schedules.length} jobs</span>
       </div>
 
       {activeWorkspaceId && (
@@ -94,7 +94,7 @@ export function SchedulesSection() {
           <div key={s.id} className="p-2.5 rounded bg-black border border-zinc-900 flex items-center justify-between gap-2 text-xs">
             <div className="min-w-0">
               <div className="font-semibold text-zinc-200 truncate">{s.name} · <span className="font-mono text-sky-400">{s.cron_expr}</span></div>
-              <div className="text-[11px] text-zinc-500 truncate">{s.prompt}</div>
+              <div className="text-[11px] text-zinc-400 truncate">{s.prompt}</div>
             </div>
             <div className="flex items-center gap-1 flex-shrink-0">
               <button

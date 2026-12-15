@@ -148,7 +148,7 @@ export function PromptComposer({
               title={autoSpeak ? "Auto-read replies ON ($0 Edge-TTS)" : "Auto-read replies OFF"}
               className={cn(
                 "p-1.5 rounded-md transition cursor-pointer",
-                autoSpeak ? "text-emerald-400 bg-emerald-950/40" : "text-zinc-500 hover:text-zinc-200"
+                autoSpeak ? "text-emerald-400 bg-emerald-950/40" : "text-zinc-400 hover:text-zinc-200"
               )}
             >
               {autoSpeak ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}

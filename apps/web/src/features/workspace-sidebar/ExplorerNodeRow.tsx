@@ -39,7 +39,7 @@ export function makeNodeRenderer(opts: {
               : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60"
         )}
       >
-        <span className="w-3.5 h-3.5 flex items-center justify-center flex-shrink-0 text-zinc-500">
+        <span className="w-3.5 h-3.5 flex items-center justify-center flex-shrink-0 text-zinc-400">
           {isDir ? (
             isBusy ? (
               <Loader2 className="w-3 h-3 animate-spin text-zinc-400" />
@@ -58,7 +58,7 @@ export function makeNodeRenderer(opts: {
             <Folder className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
           )
         ) : (
-          <FileCode2 className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+          <FileCode2 className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
         )}
 
         {node.isEditing ? (
@@ -85,7 +85,7 @@ export function makeNodeRenderer(opts: {
               e.stopPropagation();
               void node.edit();
             }}
-            className="opacity-0 group-hover:opacity-100 p-0.5 text-zinc-500 hover:text-white cursor-pointer"
+            className="opacity-0 group-hover:opacity-100 p-0.5 text-zinc-400 hover:text-white cursor-pointer"
           >
             <Pencil className="w-2.5 h-2.5" />
           </button>
