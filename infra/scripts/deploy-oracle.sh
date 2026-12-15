@@ -14,7 +14,8 @@ snapshot_images() {
     id="$(docker inspect -f '{{.Image}}' "$s" 2>/dev/null || true)"
     [ -n "$id" ] || continue
     PREV_NAME[$s]="$(docker inspect -f '{{.Config.Image}}' "$s")"
-    docker tag "$id" "$s:rollback"
+    # The running image can be gone (pruned or rebuilt); then snapshot the container.
+    docker tag "$id" "$s:rollback" 2>/dev/null || docker commit "$s" "$s:rollback" >/dev/null
   done
 }
 
