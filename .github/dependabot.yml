@@ -12,6 +12,11 @@ updates:
       # eslint-config-next 15 does not support ESLint 10 yet.
       - dependency-name: eslint
         update-types: ["version-update:semver-major"]
+      # TypeScript majors need typescript-eslint support first; Node types follow the runtime.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
@@ -22,3 +27,6 @@ updates:
       # Stay on the Node LTS line; bump majors by hand.
       - dependency-name: node
         update-types: ["version-update:semver-major"]
+      # Python moves together with CI and pyproject, by hand.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
