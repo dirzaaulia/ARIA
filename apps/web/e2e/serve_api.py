@@ -2,9 +2,11 @@
 
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 SANDBOX = Path(tempfile.gettempdir()) / "aria-e2e"
@@ -14,8 +16,14 @@ PROVIDER_KEYS = (
 )
 
 
+def _force_remove(func: Callable[[str], object], path: str, _exc: BaseException) -> None:
+    os.chmod(path, stat.S_IWRITE)  # git objects are read-only on Windows
+    func(path)
+
+
 def main() -> None:
-    shutil.rmtree(SANDBOX, ignore_errors=True)
+    if SANDBOX.exists():
+        shutil.rmtree(SANDBOX, onexc=_force_remove)
     workspace = SANDBOX / "ws" / "demo"
     home = SANDBOX / "home"
     workspace.mkdir(parents=True)
