@@ -39,7 +39,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.4",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^9.21.0",
     "eslint-config-next": "^16.5.1",
     "jsdom": "^31.2.0",
