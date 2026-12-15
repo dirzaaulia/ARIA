@@ -33,8 +33,10 @@ export function useAutoLocalDiagnosis({
   const ranRef = useRef(false);
   const openRef = useRef(onOpenWizard);
   const connRef = useRef(onConnected);
-  openRef.current = onOpenWizard;
-  connRef.current = onConnected;
+  useEffect(() => {
+    openRef.current = onOpenWizard;
+    connRef.current = onConnected;
+  });
 
   useEffect(() => {
     if (ranRef.current || typeof window === "undefined") return;

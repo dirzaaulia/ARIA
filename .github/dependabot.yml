@@ -19,8 +19,6 @@ updates:
       # TypeScript majors need typescript-eslint support first; Node types follow the runtime.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
@@ -28,7 +26,7 @@ updates:
     directory: /infra/docker
     schedule: { interval: weekly }
     ignore:
-      # Stay on the Node LTS line; bump majors by hand.
+      # Node (LTS) and Python move by hand, together with CI and the Dockerfiles.
       - dependency-name: node
         update-types: ["version-update:semver-major"]
       # Python moves together with CI and pyproject, by hand.

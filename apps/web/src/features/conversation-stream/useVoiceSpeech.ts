@@ -52,8 +52,10 @@ export function useVoiceSpeech(opts?: {
 
   const onFinalRef = useRef(opts?.onFinalTranscript);
   const onInterimRef = useRef(opts?.onInterimTranscript);
-  onFinalRef.current = opts?.onFinalTranscript;
-  onInterimRef.current = opts?.onInterimTranscript;
+  useEffect(() => {
+    onFinalRef.current = opts?.onFinalTranscript;
+    onInterimRef.current = opts?.onInterimTranscript;
+  });
 
   useEffect(() => {
     setSupported(Boolean(getSpeechCtor()));
