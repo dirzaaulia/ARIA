@@ -8,9 +8,17 @@ updates:
     directory: /apps/web
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    ignore:
+      # eslint-config-next 15 does not support ESLint 10 yet.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: docker
     directory: /infra/docker
     schedule: { interval: weekly }
+    ignore:
+      # Stay on the Node LTS line; bump majors by hand.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

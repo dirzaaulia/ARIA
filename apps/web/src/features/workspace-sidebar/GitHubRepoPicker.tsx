@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Github, Lock, Search } from "lucide-react";
+import { FolderGit2, Lock, Search } from "lucide-react";
 import { useState } from "react";
 import { ariaApi } from "@/shared/api/client";
 import type { GitHubRepoItem } from "@/shared/api/opsTypes";
@@ -41,7 +41,7 @@ export function GitHubRepoPicker({ onSelectRepo, isCloning }: GitHubRepoPickerPr
     return (
       <div className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-950 space-y-2 text-xs">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
-          <Github className="w-3.5 h-3.5 text-emerald-400" />
+          <FolderGit2 className="w-3.5 h-3.5 text-emerald-400" />
           <span>Connect GitHub Account ($0 PAT — Access Private &amp; Public Repos)</span>
         </div>
         <div className="flex gap-1.5">
@@ -74,7 +74,7 @@ export function GitHubRepoPicker({ onSelectRepo, isCloning }: GitHubRepoPickerPr
     <div className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-950 space-y-2">
       <div className="flex items-center justify-between gap-2 text-[11px]">
         <span className="font-mono text-emerald-300 inline-flex items-center gap-1.5">
-          <Github className="w-3.5 h-3.5" /> @{data.username} ({data.repos.length} repos)
+          <FolderGit2 className="w-3.5 h-3.5" /> @{data.username} ({data.repos.length} repos)
         </span>
         <div className="relative flex-1 max-w-52">
           <Search className="w-3 h-3 text-zinc-500 absolute left-2 top-2" />

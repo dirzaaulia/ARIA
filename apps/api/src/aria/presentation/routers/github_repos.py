@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from aria.presentation.container import AppContainer
 
 router = APIRouter(prefix="/api/github", tags=["GitHub"])
-_gh_cli_cache: dict[str, Any] = {"at": 0.0, "tok": ""}
+_gh_cli_cache: dict[str, Any] = {"at": float("-inf"), "tok": ""}
 _GH_CLI_TTL_SECONDS = 60.0
 
 
@@ -24,7 +24,8 @@ class GitHubTokenRequest(BaseModel):
 
 
 def clear_gh_cli_cache() -> None:
-    _gh_cli_cache["at"], _gh_cli_cache["tok"] = 0.0, ""
+    # -inf (not 0.0): monotonic() may be < TTL on a freshly booted host.
+    _gh_cli_cache["at"], _gh_cli_cache["tok"] = float("-inf"), ""
 
 
 def _read_gh_cli_token() -> str:
@@ -56,22 +57,18 @@ def resolve_github_token(c: AppContainer) -> str:
 def _persist_github_token(token: str) -> None:
     os.environ["ARIA_GITHUB_TOKEN"] = token
     os.environ["GITHUB_TOKEN"] = token
-    candidates = [Path.home() / ".aria" / "local.env"]
-    if Path("/home/ubuntu/aria-api.env").is_file():
-        candidates.append(Path("/home/ubuntu/aria-api.env"))
-    for env_file in candidates:
-        try:
-            env_file.parent.mkdir(parents=True, exist_ok=True)
-            raw = env_file.read_text(encoding="utf-8", errors="ignore") if env_file.is_file() else ""
-            lines = raw.splitlines()
-            filtered = [ln for ln in lines if not ln.startswith("ARIA_GITHUB_TOKEN=")]
-            filtered.append(f"ARIA_GITHUB_TOKEN={token}")
-            env_file.write_text("\n".join(filtered) + "\n", encoding="utf-8")
-            if sys.platform != "win32":
-                os.chmod(env_file, 0o600)
-            break
-        except OSError:
-            continue
+    # Only the per-user ARIA env; never rewrite operator-managed server env files.
+    env_file = Path.home() / ".aria" / "local.env"
+    try:
+        env_file.parent.mkdir(parents=True, exist_ok=True)
+        raw = env_file.read_text(encoding="utf-8", errors="ignore") if env_file.is_file() else ""
+        filtered = [ln for ln in raw.splitlines() if not ln.startswith("ARIA_GITHUB_TOKEN=")]
+        filtered.append(f"ARIA_GITHUB_TOKEN={token}")
+        env_file.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+        if sys.platform != "win32":
+            os.chmod(env_file, 0o600)
+    except OSError:
+        pass
 
 
 @router.get("/repos")

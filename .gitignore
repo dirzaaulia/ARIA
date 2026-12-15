@@ -19,3 +19,8 @@ apps/api/.env
 apps/web/.env.local
 *.db
 *.log
+
+# Playwright
+test-results/
+playwright-report/
+.coverage
