@@ -24,7 +24,9 @@ jobs:
       - name: Architecture & file size gate
         run: uv run python ../../.openspec/tools/validate_architecture.py
       - name: Ruff lint
-        run: uv run ruff check src tests
+        run: uv run ruff check src tests alembic
+      - name: Ruff format check
+        run: uv run ruff format --check src tests alembic
       - name: Pyright strict typecheck
         run: uv run pyright
       - name: Pytest suite (no database)
@@ -121,3 +123,25 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Playwright smoke (mock LLM, no real providers)
         run: npm run e2e
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build production images
+        run: |
+          docker build -f infra/docker/api.Dockerfile -t aria-api:ci apps/api
+          docker build -f infra/docker/web.Dockerfile -t aria-web:ci apps/web
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci'
+      - name: Boot smoke (SQLite, no providers)
+        run: |
+          docker run -d --name api -p 8765:8765 \
+            -e ARIA_DATABASE_URL=sqlite:////tmp/ci.db -e ARIA_SKIP_MIGRATIONS=1 aria-api:ci
+          docker run -d --name web -p 3000:3000 aria-web:ci
+          for i in $(seq 1 45); do
+            curl -fsS http://127.0.0.1:8765/health/ready >/dev/null 2>&1 \
+              && curl -fsSI http://127.0.0.1:3000/ >/dev/null 2>&1 && ok=1 && break
+            sleep 2
+          done
+          [ "${ok:-0}" = 1 ] || { docker logs api | tail -30; docker logs web | tail -30; exit 1; }
+          curl -fsSI http://127.0.0.1:3000/ | grep -i '^strict-transport-security'

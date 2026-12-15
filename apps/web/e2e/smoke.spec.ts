@@ -9,9 +9,16 @@ test("chat turn is answered and recorded as a mission", async ({ page, request }
   });
   expect(registered.ok()).toBeTruthy();
 
+  const cspViolations: string[] = [];
+  page.on("console", (msg) => {
+    if (/content security policy/i.test(msg.text())) cspViolations.push(msg.text());
+  });
+
   await page.goto("/");
   await expect(page.getByText("A.R.I.A.", { exact: true })).toBeVisible();
 
+  // Hermetic: never route to a locally installed Antigravity CLI or a real provider.
+  await page.getByTitle("Coding agent engine preference").selectOption("native");
   const composer = page.getByPlaceholder("Ask A.R.I.A. anything, or instruct an edit...");
   await composer.fill("Say ping");
   await composer.press("Enter");
@@ -21,4 +28,5 @@ test("chat turn is answered and recorded as a mission", async ({ page, request }
   });
   const missions = await (await request.get("/api/missions")).json();
   expect(missions.map((m: { objective: string }) => m.objective)).toContain("Say ping");
+  expect(cspViolations).toEqual([]);
 });

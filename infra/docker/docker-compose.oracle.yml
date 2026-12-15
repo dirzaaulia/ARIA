@@ -5,6 +5,15 @@ services:
       dockerfile: ../../infra/docker/web.Dockerfile
     container_name: aria-web
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "127.0.0.1:${ARIA_WEB_LOCAL_PORT:-3010}:3000"
     environment:
@@ -30,6 +39,15 @@ services:
       dockerfile: ../../infra/docker/api.Dockerfile
     container_name: aria-api
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file:
       - ${ARIA_API_ENV_FILE:-/home/ubuntu/aria-api.env}
     environment:
