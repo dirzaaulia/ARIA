@@ -24,4 +24,6 @@ RUN uv sync --frozen --no-dev \
 
 USER aria
 EXPOSE 8765
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn aria.presentation.main:app --host 0.0.0.0 --port 8765"]
+# ARIA_SKIP_MIGRATIONS=1 is used by deploy rollback: an older image cannot
+# resolve a newer Alembic revision.
+CMD ["sh", "-c", "if [ \"${ARIA_SKIP_MIGRATIONS:-0}\" != 1 ]; then alembic upgrade head || exit 1; fi; exec uvicorn aria.presentation.main:app --host 0.0.0.0 --port 8765"]

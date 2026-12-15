@@ -10,6 +10,12 @@ services:
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     deploy:
       resources:
         limits:
@@ -26,6 +32,14 @@ services:
     restart: unless-stopped
     env_file:
       - ${ARIA_API_ENV_FILE:-/home/ubuntu/aria-api.env}
+    environment:
+      ARIA_SKIP_MIGRATIONS: "${ARIA_SKIP_MIGRATIONS:-0}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "4", "http://127.0.0.1:8765/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     ports:
       - "127.0.0.1:${ARIA_API_LOCAL_PORT:-8765}:8765"
     volumes:

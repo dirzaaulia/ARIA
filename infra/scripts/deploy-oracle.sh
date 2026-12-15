@@ -1,31 +1,70 @@
 #!/usr/bin/env bash
+# Deploy master to the Oracle VPS with health gating and automatic rollback.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$REPO_DIR"
+COMPOSE=(docker compose -f infra/docker/docker-compose.oracle.yml)
+SERVICES=(aria-api aria-web)
+WAIT_SECONDS="${ARIA_DEPLOY_WAIT_SECONDS:-180}"
+declare -A PREV_NAME
 
-echo "[*] Pulling latest master in $REPO_DIR..."
-git fetch origin
-git checkout master
-git reset --hard origin/master
+snapshot_images() {
+  local s id
+  for s in "${SERVICES[@]}"; do
+    id="$(docker inspect -f '{{.Image}}' "$s" 2>/dev/null || true)"
+    [ -n "$id" ] || continue
+    PREV_NAME[$s]="$(docker inspect -f '{{.Config.Image}}' "$s")"
+    docker tag "$id" "$s:rollback"
+  done
+}
 
-echo "[*] Building & starting aria-web + aria-api..."
-docker compose -f infra/docker/docker-compose.oracle.yml up -d --build
+start_stack() {
+  "${COMPOSE[@]}" up -d --wait --wait-timeout "$WAIT_SECONDS" "$@"
+}
 
-echo "[*] Waiting for aria-api /health/ready..."
-for i in $(seq 1 45); do
-  if curl -fsS --max-time 3 "http://127.0.0.1:8765/health/ready" | grep -q '"ready"'; then
-    echo ""
-    echo "[OK] aria-api is ready!"
-    break
+rollback() {
+  local s
+  for s in "${SERVICES[@]}"; do
+    if [ -z "${PREV_NAME[$s]:-}" ]; then
+      echo "[ERR] No previous $s image; cannot roll back." >&2
+      return 1
+    fi
+    docker tag "$s:rollback" "${PREV_NAME[$s]}"
+  done
+  # Migrations must stay additive: the previous code runs on the newer schema.
+  ARIA_SKIP_MIGRATIONS=1 start_stack --no-build --force-recreate
+}
+
+main() {
+  cd "$REPO_DIR"
+  echo "[*] Pulling latest master in $REPO_DIR..."
+  git fetch origin
+  git checkout master
+  git reset --hard origin/master
+
+  snapshot_images
+
+  echo "[*] Building aria-web + aria-api..."
+  "${COMPOSE[@]}" build # a failed build leaves the running stack untouched
+
+  echo "[*] Starting stack and waiting for healthchecks..."
+  if start_stack; then
+    echo "[OK] Oracle 24/7 stack deployed at commit $(git rev-parse --short HEAD)."
+    return 0
   fi
-  if [ "$i" -eq 45 ]; then
-    echo "[ERR] aria-api did not become ready in time" >&2
-    docker logs --tail 40 aria-api >&2 || true
-    exit 1
-  fi
-  sleep 2
-done
 
-curl -fsSI --max-time 5 "http://127.0.0.1:3010/" | head -n 1
-echo "[OK] Oracle 24/7 stack deployed at commit $(git rev-parse --short HEAD)."
+  echo "[ERR] New containers are not healthy." >&2
+  docker logs --tail 40 aria-api >&2 || true
+  docker logs --tail 20 aria-web >&2 || true
+  echo "[*] Rolling back to the previous images..." >&2
+  if rollback; then
+    echo "[OK] Rolled back. The new commit is NOT deployed." >&2
+  else
+    echo "[ERR] Rollback failed; manual intervention required." >&2
+  fi
+  return 1
+}
+
+# Parsed as a whole before running, so 'git reset' may safely replace this file.
+main "$@"
+exit
