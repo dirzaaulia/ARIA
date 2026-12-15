@@ -4,6 +4,10 @@ updates:
     directory: /apps/api
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    ignore:
+      # 2.x changes the parser API used by application/context/ast_mapper.py.
+      - dependency-name: tree-sitter-language-pack
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /apps/web
     schedule: { interval: weekly }
