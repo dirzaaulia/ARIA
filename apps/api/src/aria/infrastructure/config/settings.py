@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     protected_git_branches: str = "main,master,develop"
     allow_cloud_voice_in_work_mode: bool = False
     allow_untrusted_stealth_models: bool = False
+    # Optional OTLP/HTTP trace export, e.g. http://localhost:4318/v1/traces. Empty = off.
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = "aria-api"
     ollama_base_url: str = ""
     ollama_models: str = "qwen2.5-coder:14b,qwen2.5-coder:7b"
     corporate_base_url: str = ""

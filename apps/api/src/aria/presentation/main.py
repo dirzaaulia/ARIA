@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from opentelemetry.sdk.trace import TracerProvider
 from sqlalchemy import text
 
 from aria.infrastructure.config.settings import Settings, get_settings
@@ -15,6 +16,7 @@ from aria.infrastructure.telemetry.logging_config import (
     configure_structured_logging,
     request_id_var,
 )
+from aria.infrastructure.telemetry.otel_export import configure_otel_export, shutdown_otel_export
 from aria.presentation.auth import verify_api_token
 from aria.presentation.container import AppContainer
 from aria.presentation.middleware import (
@@ -44,6 +46,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
     container = AppContainer(cfg)
 
+    otel_provider: list[TracerProvider | None] = [None]
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.container = container
@@ -52,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             await container.shutdown()
+            shutdown_otel_export(app, otel_provider[0])
 
     app = FastAPI(
         title="A.R.I.A. Control Plane API",
@@ -60,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
+    otel_provider[0] = configure_otel_export(app, container.db.engine, cfg)
     origins = [o.strip() for o in cfg.cors_origins.split(",") if o.strip()]
     app.add_middleware(
         CORSMiddleware,

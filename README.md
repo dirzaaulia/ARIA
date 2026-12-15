@@ -83,6 +83,13 @@ The same commands are shown (with a Copy button) in the Control Center's local s
 
 ---
 
+## Observability (optional, $0)
+
+Mission spans are always stored in the local database. To also ship request, HTTP-client and
+SQL traces to any OTLP/HTTP collector (a local Jaeger or Grafana Alloy works, as do free-tier
+cloud backends), set `ARIA_OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318/v1/traces`.
+Export is off by default and is never enabled in Work Privacy Mode.
+
 ## Verification Gates
 
 ```bash
