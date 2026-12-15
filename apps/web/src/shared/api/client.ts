@@ -25,6 +25,7 @@ import type {
   OtelSpan,
   RegisteredModelItem,
   SystemDiagnosis,
+  TurnResult,
   Workspace,
 } from "./types";
 
@@ -119,10 +120,10 @@ export const ariaApi = {
   listMessages: (conversationId: string) =>
     req<ConversationMessage[]>(`/api/conversations/${conversationId}/messages`),
   sendTurn: (conversationId: string, prompt: string, mode: ExecutionMode, engine: EnginePreference = "auto") =>
-    req<{ mission_id: string; conversation_id: string; conversation_title: string }>(
-      `/api/conversations/${conversationId}/turns`,
-      { method: "POST", body: JSON.stringify({ prompt, mode, engine }) }
-    ),
+    req<TurnResult>(`/api/conversations/${conversationId}/turns`, {
+      method: "POST",
+      body: JSON.stringify({ prompt, mode, engine }),
+    }),
   compactConversation: (conversationId: string) =>
     req<{ compacted: boolean; source_messages: number; summary: string }>(
       `/api/conversations/${conversationId}/compact`,

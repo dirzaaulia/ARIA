@@ -11,6 +11,12 @@ from fastapi.responses import FileResponse
 from aria.domain.agent_tools import EnginePreference
 from aria.domain.entities import Conversation, ExecutionMode
 from aria.presentation.container import AppContainer
+from aria.presentation.response_schemas import (
+    ConversationMessageOut,
+    ConversationOut,
+    DiffOut,
+    TurnOut,
+)
 from aria.presentation.schemas import (
     CreateConversationRequest,
     MergeWorktreeRequest,
@@ -37,13 +43,13 @@ def _serialize_conv(conv: Conversation) -> dict[str, Any]:
     }
 
 
-@router.get("/workspaces/{workspace_id}/conversations")
+@router.get("/workspaces/{workspace_id}/conversations", response_model=list[ConversationOut])
 async def list_workspace_conversations(workspace_id: str, request: Request) -> list[dict[str, Any]]:
     rows = await _c(request).conversation_repo.list_by_workspace(workspace_id)
     return [_serialize_conv(r) for r in rows]
 
 
-@router.post("/workspaces/{workspace_id}/conversations")
+@router.post("/workspaces/{workspace_id}/conversations", response_model=ConversationOut)
 async def create_workspace_conversation(
     workspace_id: str, body: CreateConversationRequest, request: Request
 ) -> dict[str, Any]:
@@ -82,7 +88,7 @@ async def delete_conversation(conversation_id: str, request: Request) -> dict[st
     return {"deleted": True, "id": conversation_id}
 
 
-@router.get("/conversations/{conversation_id}/messages")
+@router.get("/conversations/{conversation_id}/messages", response_model=list[ConversationMessageOut])
 async def list_conversation_messages(conversation_id: str, request: Request) -> list[dict[str, Any]]:
     c = _c(request)
     msgs = await c.conversation_repo.list_messages(conversation_id)
@@ -100,7 +106,7 @@ async def list_conversation_messages(conversation_id: str, request: Request) -> 
     ]
 
 
-@router.post("/conversations/{conversation_id}/turns")
+@router.post("/conversations/{conversation_id}/turns", response_model=TurnOut)
 async def send_conversation_turn(
     conversation_id: str, body: SendTurnRequest, request: Request
 ) -> dict[str, Any]:
@@ -140,7 +146,7 @@ async def compact_conversation_history(conversation_id: str, request: Request) -
     return await c.conversation_service.compact_conversation(conv)
 
 
-@router.get("/conversations/{conversation_id}/diffs")
+@router.get("/conversations/{conversation_id}/diffs", response_model=DiffOut)
 async def get_conversation_diffs(
     conversation_id: str, request: Request, file_path: str | None = None
 ) -> dict[str, Any]:

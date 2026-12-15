@@ -13,7 +13,7 @@ MAX_LINES = 250
 ROOT = Path(__file__).resolve().parents[2]
 SCAN_DIRS = [ROOT / "apps" / "api" / "src", ROOT / "apps" / "web" / "src"]
 ALLOWED_EXTS = {".py", ".ts", ".tsx"}
-IGNORED_PARTS = {".venv", "node_modules", ".next", "__pycache__", ".git", "alembic"}
+IGNORED_PARTS = {".venv", "node_modules", ".next", "__pycache__", ".git", "alembic", "generated"}
 FORBIDDEN_DOMAIN_IMPORTS = {
     "fastapi", "starlette", "langgraph", "langchain", "sqlalchemy",
     "psycopg", "psycopg_pool", "acp", "mcp", "httpx", "fastembed",

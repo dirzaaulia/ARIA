@@ -8,6 +8,12 @@ from fastapi import APIRouter, HTTPException, Request
 
 from aria.domain.entities import ExecutionMode
 from aria.presentation.container import AppContainer
+from aria.presentation.response_schemas import (
+    DiffOut,
+    DispatchOut,
+    MissionEventOut,
+    MissionOut,
+)
 from aria.presentation.schemas import DispatchMissionRequest, MergeWorktreeRequest
 
 router = APIRouter(prefix="/api/missions", tags=["Missions"])
@@ -17,7 +23,7 @@ def _container(req: Request) -> AppContainer:
     return req.app.state.container
 
 
-@router.get("")
+@router.get("", response_model=list[MissionOut])
 async def list_missions(request: Request, limit: int = 30) -> list[dict[str, Any]]:
     c = _container(request)
     missions = await c.mission_repo.list_missions(limit=limit)
@@ -42,7 +48,7 @@ async def list_missions(request: Request, limit: int = 30) -> list[dict[str, Any
     ]
 
 
-@router.post("")
+@router.post("", response_model=DispatchOut)
 async def dispatch_mission(body: DispatchMissionRequest, request: Request) -> dict[str, Any]:
     c = _container(request)
     ws = await c.workspace_repo.get(body.workspace_id)
@@ -68,7 +74,7 @@ async def dispatch_mission(body: DispatchMissionRequest, request: Request) -> di
     }
 
 
-@router.get("/{mission_id}/events")
+@router.get("/{mission_id}/events", response_model=list[MissionEventOut])
 async def get_mission_events(mission_id: str, request: Request) -> list[dict[str, Any]]:
     c = _container(request)
     events = await c.mission_repo.list_events(mission_id)
@@ -84,7 +90,7 @@ async def get_mission_events(mission_id: str, request: Request) -> list[dict[str
     ]
 
 
-@router.get("/{mission_id}/diffs")
+@router.get("/{mission_id}/diffs", response_model=DiffOut)
 async def get_mission_diffs(
     mission_id: str, request: Request, file_path: str | None = None
 ) -> dict[str, Any]:

@@ -145,3 +145,23 @@ jobs:
           done
           [ "${ok:-0}" = 1 ] || { docker logs api | tail -30; docker logs web | tail -30; exit 1; }
           curl -fsSI http://127.0.0.1:3000/ | grep -i '^strict-transport-security'
+
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Regenerate API contract
+        run: |
+          uv sync --frozen --project apps/api
+          uv run --project apps/api python -m aria.openapi_export "$PWD/apps/web/src/shared/api/generated/openapi.json"
+          cd apps/web && npm ci && npm run gen:api
+      - name: Fail if the committed contract is stale
+        run: git diff --exit-code -- apps/web/src/shared/api/generated

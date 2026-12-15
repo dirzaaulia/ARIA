@@ -10,6 +10,12 @@ from fastapi import APIRouter, HTTPException, Request
 from aria.infrastructure.git import native_picker, workspace_fs
 from aria.infrastructure.git.workspace_guard import validate_host_path
 from aria.presentation.container import AppContainer
+from aria.presentation.response_schemas import (
+    DiffOut,
+    FileTreeNodeOut,
+    MemoryHitOut,
+    WorkspaceOut,
+)
 from aria.presentation.routers.github_repos import resolve_github_token
 from aria.presentation.schemas import (
     CloneWorkspaceRequest,
@@ -42,7 +48,7 @@ async def _resolve_base_path(c: AppContainer, workspace_id: str, conversation_id
     return Path(ws["path"])
 
 
-@router.get("")
+@router.get("", response_model=list[WorkspaceOut])
 async def list_workspaces(request: Request) -> list[dict[str, Any]]:
     c = _container(request)
     rows = await c.workspace_repo.list_all()
@@ -67,7 +73,7 @@ async def pick_native_host_folder() -> dict[str, Any]:
     return await asyncio.to_thread(native_picker.pick_native_folder)
 
 
-@router.post("")
+@router.post("", response_model=WorkspaceOut)
 async def register_workspace(body: RegisterWorkspaceRequest, request: Request) -> dict[str, Any]:
     c = _container(request)
     try:
@@ -81,7 +87,7 @@ async def register_workspace(body: RegisterWorkspaceRequest, request: Request) -
     return await c.workspace_repo.upsert(ws_id, body.name, str(p), body.default_branch, stack)
 
 
-@router.post("/clone")
+@router.post("/clone", response_model=WorkspaceOut)
 async def clone_workspace(body: CloneWorkspaceRequest, request: Request) -> dict[str, Any]:
     c = _container(request)
     token = body.token
@@ -120,7 +126,7 @@ async def delete_workspace(workspace_id: str, request: Request) -> dict[str, Any
     return {"deleted": True}
 
 
-@router.get("/{workspace_id}/tree")
+@router.get("/{workspace_id}/tree", response_model=list[FileTreeNodeOut])
 async def get_workspace_tree(
     workspace_id: str,
     request: Request,
@@ -192,7 +198,7 @@ async def write_workspace_file(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
-@router.get("/{workspace_id}/diffs")
+@router.get("/{workspace_id}/diffs", response_model=DiffOut)
 async def get_workspace_diffs(
     workspace_id: str, request: Request, file_path: str | None = None
 ) -> dict[str, Any]:
@@ -220,7 +226,7 @@ async def save_memory(body: SaveMemoryRequest, request: Request) -> dict[str, An
     return {"id": entry.id, "title": entry.title, "verified": entry.verified}
 
 
-@router.get("/{workspace_id}/memory")
+@router.get("/{workspace_id}/memory", response_model=list[MemoryHitOut])
 async def search_memory(workspace_id: str, q: str, request: Request, limit: int = 5) -> list[dict[str, Any]]:
     c = _container(request)
     items = await c.memory_repo.hybrid_search(workspace_id, q, limit=limit)

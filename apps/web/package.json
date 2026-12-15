@@ -9,7 +9,8 @@
     "lint": "eslint src",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "gen:api": "openapi-typescript src/shared/api/generated/openapi.json -o src/shared/api/generated/schema.d.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -42,6 +43,7 @@
     "eslint": "^9.21.0",
     "eslint-config-next": "^15.2.0",
     "jsdom": "^31.2.0",
+    "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4.0.9",
     "typescript": "^5.7.3",
     "vitest": "^5.1.2"
