@@ -20,11 +20,13 @@ from aria.infrastructure.llm.router_helpers import rank_registry_models
 from aria.presentation.auth import verify_api_token
 from aria.presentation.container import AppContainer
 
-_LOCAL_EMBED_MODELS = frozenset({
-    "BAAI/bge-small-en-v1.5",
-    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-    "sentence-transformers/paraphrase-multilingual-mpnet-base-v2",
-})
+_LOCAL_EMBED_MODELS = frozenset(
+    {
+        "BAAI/bge-small-en-v1.5",
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        "sentence-transformers/paraphrase-multilingual-mpnet-base-v2",
+    }
+)
 
 
 async def verify_v1_token(request: Request) -> None:
@@ -96,13 +98,15 @@ async def list_v1_models(request: Request) -> dict[str, Any]:
         {"id": "smart-review", "object": "model", "created": now_ts, "owned_by": "aria-gateway"},
     ]
     for m in ranked:
-        data.append({
-            "id": m.id,
-            "object": "model",
-            "created": now_ts,
-            "owned_by": m.gateway,
-            "benchmark_score": m.benchmark_score,
-        })
+        data.append(
+            {
+                "id": m.id,
+                "object": "model",
+                "created": now_ts,
+                "owned_by": m.gateway,
+                "benchmark_score": m.benchmark_score,
+            }
+        )
     for emb in sorted(_LOCAL_EMBED_MODELS):
         data.append({"id": emb, "object": "model", "created": now_ts, "owned_by": "fastembed-local"})
     if c.settings.cloudflare_api_token and c.settings.cloudflare_account_id:
@@ -131,6 +135,7 @@ async def chat_completions(
     now_ts = int(time.time())
 
     if body.stream:
+
         async def _sse() -> AsyncGenerator[str]:
             chunk = {
                 "id": cid,

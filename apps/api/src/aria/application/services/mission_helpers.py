@@ -36,9 +36,7 @@ def initial_mission_state(
     }
 
 
-async def persist_fallback_reply(
-    convs: ConversationRepoPort, mission: Mission, out: dict[str, Any]
-) -> None:
+async def persist_fallback_reply(convs: ConversationRepoPort, mission: Mission, out: dict[str, Any]) -> None:
     if not mission.conversation_id:
         return
     reply = mission.final_output or "Task completed."
@@ -69,9 +67,7 @@ def mission_worktree_session(mission: Mission, repo_root: Path) -> WorktreeSessi
     )
 
 
-async def reconcile_stale_running_missions(
-    repo: MissionRepoPort, convs: ConversationRepoPort | None
-) -> int:
+async def reconcile_stale_running_missions(repo: MissionRepoPort, convs: ConversationRepoPort | None) -> int:
     """Mark missions left in RUNNING after an unclean shutdown as FAILED."""
     count = 0
     for m in await repo.list_missions(limit=100):

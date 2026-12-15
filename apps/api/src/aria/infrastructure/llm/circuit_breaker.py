@@ -86,6 +86,6 @@ async def retry_transient[T](
             last_exc = exc
             if idx == attempts - 1:
                 raise
-        await asyncio.sleep(base_delay * (2**idx) + random.uniform(0.0, 0.15))
+        await asyncio.sleep(base_delay * (2**idx) + random.uniform(0.0, 0.15))  # noqa: S311 - retry jitter, not security
     assert last_exc is not None
     raise last_exc

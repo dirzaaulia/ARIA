@@ -91,9 +91,7 @@ class ACPQuotaHealth:
     warning: str | None
 
 
-def classify_acp_error(
-    error_text: str, rate_limit_s: int = 900, quota_s: int = 3600
-) -> ACPFailureDecision:
+def classify_acp_error(error_text: str, rate_limit_s: int = 900, quota_s: int = 3600) -> ACPFailureDecision:
     low = error_text.lower()
     if any(m in low for m in _AUTH_MARKERS):
         return ACPFailureDecision("auth_required", ACPProfileStatus.AUTH_REQUIRED, 0.0)

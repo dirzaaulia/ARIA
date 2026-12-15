@@ -55,9 +55,7 @@ def test_evaluate_acp_tool_auto_approves_read_only_compound_commands() -> None:
     assert res.allowed is True
     assert res.requires_approval is False
 
-    wrapped = SafetyPolicyEngine.evaluate_acp_tool(
-        "execute", command='powershell -Command "git diff --stat"'
-    )
+    wrapped = SafetyPolicyEngine.evaluate_acp_tool("execute", command='powershell -Command "git diff --stat"')
     assert wrapped.allowed is True
     assert wrapped.requires_approval is False
 

@@ -49,9 +49,7 @@ async def _noop_ev(_e: DomainEvent) -> None:
 
 
 @pytest.mark.asyncio
-async def test_native_coding_agent_eval_suite(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+async def test_native_coding_agent_eval_suite(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     passed = 0
     sec_blocked = 0
     tool_events = 0
@@ -71,10 +69,13 @@ async def test_native_coding_agent_eval_suite(
             [
                 LLMToolResponse("e", "m", "", tool_calls=(ToolCall("1", "read_file", {"path": "calc.py"}),)),
                 LLMToolResponse(
-                    "e", "m", "",
+                    "e",
+                    "m",
+                    "",
                     tool_calls=(
                         ToolCall(
-                            "2", "edit_file",
+                            "2",
+                            "edit_file",
                             {"path": "calc.py", "target": "return a - b", "replacement": "return a + b"},
                         ),
                     ),
@@ -103,14 +104,18 @@ async def test_native_coding_agent_eval_suite(
             [
                 LLMToolResponse("e", "m", "", tool_calls=(ToolCall("g", "grep_search", {"pattern": "OLD"}),)),
                 LLMToolResponse(
-                    "e", "m", "",
+                    "e",
+                    "m",
+                    "",
                     tool_calls=(
                         ToolCall("r1", "read_file", {"path": "m1.py"}),
                         ToolCall("r2", "read_file", {"path": "m2.py"}),
                     ),
                 ),
                 LLMToolResponse(
-                    "e", "m", "",
+                    "e",
+                    "m",
+                    "",
                     tool_calls=(
                         ToolCall("e1", "edit_file", {"path": "m1.py", "target": "OLD", "replacement": "NEW"}),
                         ToolCall("e2", "edit_file", {"path": "m2.py", "target": "OLD", "replacement": "NEW"}),
@@ -176,14 +181,18 @@ async def test_native_coding_agent_eval_suite(
         _ScriptedRouter(
             [
                 LLMToolResponse(
-                    "e", "m", "",
+                    "e",
+                    "m",
+                    "",
                     tool_calls=(
                         ToolCall("s1", "delegate_subagent", {"role": "researcher", "prompt": "Find PORT"}),
                     ),
                 ),
                 LLMToolResponse("e", "m", "PORT is 8080 in cfg.py"),
                 LLMToolResponse(
-                    "e", "m", "",
+                    "e",
+                    "m",
+                    "",
                     tool_calls=(
                         ToolCall(
                             "e4", "edit_file", {"path": "cfg.py", "target": "8080", "replacement": "9090"}

@@ -48,9 +48,7 @@ async def test_clone_uses_extra_header_instead_of_url_token(
         return proc
 
     monkeypatch.setattr("asyncio.create_subprocess_exec", fake_exec)
-    await clone_git_repository(
-        "https://github.com/org/repo.git", tmp_path, username="u", token="secret-tok"
-    )
+    await clone_git_repository("https://github.com/org/repo.git", tmp_path, username="u", token="secret-tok")
     cmd = captured_args[0]
     assert "secret-tok" not in " ".join(cmd)
     assert any("http.extraHeader=Authorization: Basic " in a for a in cmd)

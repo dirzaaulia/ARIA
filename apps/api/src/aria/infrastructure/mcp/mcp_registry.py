@@ -54,9 +54,7 @@ class MCPRegistry:
             return []
         return await self._client.list_tools(str(cfg["command"]), [str(a) for a in cfg.get("args", [])])
 
-    async def call_server_tool(
-        self, server_name: str, tool_name: str, arguments: dict[str, Any]
-    ) -> Any:
+    async def call_server_tool(self, server_name: str, tool_name: str, arguments: dict[str, Any]) -> Any:
         if not self._is_allowed(server_name):
             raise PermissionError(f"MCP server '{server_name}' blocked by Work Privacy policy")
         cfg = self._load_servers().get(server_name)

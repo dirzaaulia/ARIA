@@ -55,7 +55,7 @@ def _macos_plist_bytes(args: list[str], home: Path) -> bytes:
 
 def _win_cmd_text(args: list[str]) -> str:
     exe = args[0].replace("'", "''")
-    ps_args = ", ".join(f"'{a.replace(chr(39), chr(39)*2)}'" for a in args[1:])
+    ps_args = ", ".join(f"'{a.replace(chr(39), chr(39) * 2)}'" for a in args[1:])
     arg_part = f" -ArgumentList @({ps_args})" if ps_args else ""
     return (
         "@echo off\r\n"

@@ -15,9 +15,7 @@ def resolve_context_budget(strict_local_only: bool = False) -> int:
     return 18000 if strict_local_only else 42000
 
 
-def build_repo_map(
-    repo_root: Path, max_files: int = 55, max_chars: int = 6000, objective: str = ""
-) -> str:
+def build_repo_map(repo_root: Path, max_files: int = 55, max_chars: int = 6000, objective: str = "") -> str:
     """Compatibility wrapper forwarding to relevance-ranked repo map builder."""
     return build_ranked_repo_map(repo_root, objective=objective, max_files=max_files, max_chars=max_chars)
 

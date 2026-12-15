@@ -17,8 +17,14 @@ class WebAuthnRepo:
     async def list_all(self) -> list[WebAuthnCredentialModel]:
         async with self._sf() as s:
             rows = (
-                await s.execute(select(WebAuthnCredentialModel).order_by(WebAuthnCredentialModel.created_at))
-            ).scalars().all()
+                (
+                    await s.execute(
+                        select(WebAuthnCredentialModel).order_by(WebAuthnCredentialModel.created_at)
+                    )
+                )
+                .scalars()
+                .all()
+            )
             return list(rows)
 
     async def count(self) -> int:

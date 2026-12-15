@@ -59,7 +59,7 @@ class PgVectorMemoryRepo:
     async def _embed(self, text_value: str) -> list[float] | None:
         def _run() -> list[float]:
             emb = self._get_embedder()
-            return list(emb.embed([text_value]))[0].tolist()
+            return next(iter(emb.embed([text_value]))).tolist()
 
         try:
             return await asyncio.to_thread(_run)

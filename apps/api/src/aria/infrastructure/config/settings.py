@@ -84,7 +84,8 @@ class Settings(BaseSettings):
     )
     groq_models: str = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
     openrouter_models: str = (
-        "nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3.5-lightning:free,openrouter/free"
+        "nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-super-vl:free,"
+        "nvidia/nemotron-3.5-lightning:free,openrouter/free"
     )
 
     @property
@@ -146,9 +147,16 @@ class ProviderKeys(BaseSettings):
 
 
 _KEY_FIELDS = (
-    "gemini_api_key", "groq_api_key", "openrouter_api_key",
-    "nvidia_api_key", "cloudflare_api_token", "cloudflare_account_id", "zai_api_key",
-    "kilo_api_key", "opencode_api_key", "llm7_api_key",
+    "gemini_api_key",
+    "groq_api_key",
+    "openrouter_api_key",
+    "nvidia_api_key",
+    "cloudflare_api_token",
+    "cloudflare_account_id",
+    "zai_api_key",
+    "kilo_api_key",
+    "opencode_api_key",
+    "llm7_api_key",
 )
 
 

@@ -124,6 +124,7 @@ async def _run_gateway(
     if active_sessions is not None:
         active_sessions[state["mission_id"]] = (gw, sid)
     try:
+
         async def _perm(req: ApprovalRequest) -> bool:
             return await wait_permission(req) if wait_permission else False
 

@@ -31,8 +31,13 @@ async def kill_process_tree(proc: asyncio.subprocess.Process) -> None:
     if sys.platform == "win32":
         with contextlib.suppress(Exception):
             killer = await asyncio.create_subprocess_exec(
-                "taskkill", "/T", "/F", "/PID", str(pid),
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                "taskkill",
+                "/T",
+                "/F",
+                "/PID",
+                str(pid),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
             )
             await asyncio.wait_for(killer.wait(), timeout=3.0)
     else:

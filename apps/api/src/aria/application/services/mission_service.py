@@ -221,7 +221,8 @@ class MissionService:
         self._completion_hooks.pop(mission_id, None)
         await self._bus.publish(
             DomainEvent(
-                mission_id=mission_id, kind=EventKind.MISSION_FAILED,
+                mission_id=mission_id,
+                kind=EventKind.MISSION_FAILED,
                 payload={"cancelled": True, "error": "Cancelled by user"},
             )
         )

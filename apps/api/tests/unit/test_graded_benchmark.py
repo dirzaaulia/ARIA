@@ -57,9 +57,7 @@ class _LocalFakeRepo:
     ) -> None:
         if m := self.items.get(registry_id):
             m.status = status
-            m.health_score = (
-                health_score if health_score is not None else max(10.0, m.health_score - 25.0)
-            )
+            m.health_score = health_score if health_score is not None else max(10.0, m.health_score - 25.0)
             if not preserve_benchmark:
                 m.benchmark_score = benchmark_score
                 m.category_scores = category_scores

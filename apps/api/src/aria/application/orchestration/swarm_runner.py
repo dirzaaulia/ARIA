@@ -2,6 +2,7 @@
 
 import asyncio
 import difflib
+import logging
 import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -13,13 +14,13 @@ from aria.domain.entities import AgentRole, ExecutionMode
 from aria.domain.events import EventKind
 from aria.domain.ports import LLMRouterPort, WorkspacePort
 
+logger = logging.getLogger("aria.swarm")
+
 _NEEDS_FIX_RE = re.compile(r"REVIEW_STATUS\s*:\s*NEEDS_FIX\b", re.IGNORECASE)
 EmitFn = Callable[[str, EventKind, dict[str, Any], str | None], Awaitable[None]]
 
 
-def collect_worktree_diff(
-    workspace: WorkspacePort | None, worktree_path: Path, max_chars: int = 7000
-) -> str:
+def collect_worktree_diff(workspace: WorkspacePort | None, worktree_path: Path, max_chars: int = 7000) -> str:
     """Gather DLP-redacted unified diffs across modified worktree files."""
     if workspace is None or not worktree_path.exists():
         return ""
@@ -35,6 +36,7 @@ def collect_worktree_diff(
         try:
             pair = workspace.get_diff_pair(worktree_path, item.path)
         except Exception:
+            logger.debug("diff context skipped for %s", item.path, exc_info=True)
             continue
         diff_lines = list(
             difflib.unified_diff(
@@ -61,16 +63,12 @@ def parse_review_verdict(text: str) -> tuple[bool, str]:
     return False, ""
 
 
-async def _safe_complete(
-    llm: LLMRouterPort, system: str, prompt: str, role: AgentRole
-) -> str:
+async def _safe_complete(llm: LLMRouterPort, system: str, prompt: str, role: AgentRole) -> str:
     res = await llm.complete(system=system, prompt=prompt, role=role)
     return str(res.get("content", "")).strip()
 
 
-async def run_parallel_recon(
-    llm: LLMRouterPort, state: MissionGraphState, emit: EmitFn
-) -> str:
+async def run_parallel_recon(llm: LLMRouterPort, state: MissionGraphState, emit: EmitFn) -> str:
     """Run Researcher and Security Reviewer in parallel before coding in TEAM/MISSION modes."""
     obj = state["objective"]
     ctx = state.get("context_text", "")
@@ -144,9 +142,7 @@ async def run_diff_aware_review(
         "`REVIEW_STATUS: NEEDS_FIX` (only for real bugs, broken logic, or security issues)."
     )
     run_sec = bool(diff_text) or state["mode"] == ExecutionMode.MISSION.value
-    coros: list[Awaitable[str]] = [
-        _safe_complete(llm, code_sys, rev_prompt, AgentRole.CODE_REVIEWER)
-    ]
+    coros: list[Awaitable[str]] = [_safe_complete(llm, code_sys, rev_prompt, AgentRole.CODE_REVIEWER)]
     if run_sec:
         sec_sys = (
             "You are A.R.I.A. Diff-Aware Security Reviewer. Inspect diff for secrets, injections, "

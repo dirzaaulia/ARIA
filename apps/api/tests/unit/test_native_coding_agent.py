@@ -135,9 +135,7 @@ async def test_native_agent_react_loop_parallel_reads_and_worktree_jail(tmp_path
                 "gpt-oss",
                 "Delegating research",
                 tool_calls=(
-                    ToolCall(
-                        "c3", "delegate_subagent", {"role": "researcher", "prompt": "Check b.py"}
-                    ),
+                    ToolCall("c3", "delegate_subagent", {"role": "researcher", "prompt": "Check b.py"}),
                 ),
             ),
             LLMToolResponse("groq", "gpt-oss", "Found OTHER = 2 in b.py"),

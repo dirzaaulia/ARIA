@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from acp import Client, spawn_agent_process
+from acp import spawn_agent_process
 from acp.schema import McpServerStdio, TextContentBlock
 
 from aria.domain.entities import AgentRole, AgentTaskResult
@@ -141,7 +141,7 @@ async def run_acp_stdio_attempt(
     args = ["acp", "--stdio", f"--app-data-dir={app_data_dir}"]
     try:
         async with spawn_agent_process(
-            lambda _conn: handler if isinstance(handler, Client) else handler,  # type: ignore[arg-type]
+            lambda _conn: handler,  # type: ignore[arg-type]
             str(exe),
             *args,
             env=dict(os.environ),

@@ -21,7 +21,7 @@ _IGNORED_DIRS = frozenset(
     }
 )
 _CODE_EXTS = frozenset({".py", ".kt", ".kts", ".ts", ".tsx", ".js", ".java", ".swift"})
-_GRADLE_INCLUDE_RE = re.compile(r'include\(([^)]+)\)')
+_GRADLE_INCLUDE_RE = re.compile(r"include\(([^)]+)\)")
 
 
 def _dirty_paths(repo_root: Path) -> set[str]:

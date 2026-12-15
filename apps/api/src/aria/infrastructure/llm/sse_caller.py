@@ -174,7 +174,7 @@ async def stream_gemini_tools(
                     tokens_out = int(event["usageMetadata"].get("candidatesTokenCount", tokens_out))
             parts = event.get("candidates", [{}])[0].get("content", {}).get("parts", [])
             for p in parts:
-                if "text" in p and p["text"]:
+                if p.get("text"):
                     piece = str(p["text"])
                     texts.append(piece)
                     if on_delta is not None:

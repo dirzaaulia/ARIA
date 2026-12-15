@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from acp import Client, spawn_agent_process
+from acp import spawn_agent_process
 from acp.schema import (
     McpServerStdio,
     PermissionOption,
@@ -146,7 +146,7 @@ class WarmACPSessionPool:
             args = ["acp", "--stdio", f"--app-data-dir={app_data_dir}"]
             conn, proc = await stack.enter_async_context(
                 spawn_agent_process(
-                    lambda _conn: proxy if isinstance(proxy, Client) else proxy,  # type: ignore[arg-type]
+                    lambda _conn: proxy,  # type: ignore[arg-type]
                     str(exe),
                     *args,
                     env=dict(os.environ),

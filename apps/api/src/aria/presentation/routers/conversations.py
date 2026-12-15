@@ -206,9 +206,7 @@ _ARTIFACT_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]+\.(?:png|jpg|jpeg|webp)$")
 
 
 @router.get("/conversations/{conversation_id}/artifacts/{filename}")
-async def get_conversation_artifact(
-    conversation_id: str, filename: str, request: Request
-) -> FileResponse:
+async def get_conversation_artifact(conversation_id: str, filename: str, request: Request) -> FileResponse:
     if not _ARTIFACT_NAME_RE.match(filename):
         raise HTTPException(status_code=400, detail="Invalid artifact filename")
     c = _c(request)

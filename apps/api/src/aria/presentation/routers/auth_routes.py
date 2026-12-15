@@ -18,8 +18,7 @@ class SessionLoginRequest(BaseModel):
 
 def set_session_cookie(request: Request, response: Response, sid: str, max_age_s: int = 2592000) -> None:
     is_https = (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
     )
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
@@ -33,9 +32,7 @@ def set_session_cookie(request: Request, response: Response, sid: str, max_age_s
 
 
 @router.post("/session")
-async def create_session(
-    body: SessionLoginRequest, request: Request, response: Response
-) -> dict[str, Any]:
+async def create_session(body: SessionLoginRequest, request: Request, response: Response) -> dict[str, Any]:
     settings = request.app.state.container.settings
     ok = bool(
         (body.magic_code and session_auth_store.consume_magic_code(body.magic_code.strip()))

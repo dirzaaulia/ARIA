@@ -29,9 +29,20 @@ NOT_NULL_COLUMNS: dict[str, tuple[str, ...]] = {
     "mission_events": ("mission_id", "payload"),
     "missions": ("plan_steps", "active_roles", "final_output"),
     "model_registry": (
-        "access_type", "authentication", "trust_tier", "capabilities", "quota", "pricing",
-        "status", "health_score", "benchmark_score", "category_scores", "priority",
-        "discovery_source", "consecutive_failures", "avg_latency_ms",
+        "access_type",
+        "authentication",
+        "trust_tier",
+        "capabilities",
+        "quota",
+        "pricing",
+        "status",
+        "health_score",
+        "benchmark_score",
+        "category_scores",
+        "priority",
+        "discovery_source",
+        "consecutive_failures",
+        "avg_latency_ms",
     ),
     "otel_spans": ("status", "duration_ms", "attributes"),
     "workspaces": ("default_branch", "stack"),
@@ -42,7 +53,9 @@ def _set_nullable(nullable: bool) -> None:
     for table, columns in NOT_NULL_COLUMNS.items():
         for column in columns:
             if not nullable:
-                op.execute(sa.text(f'UPDATE "{table}" SET "{column}" = DEFAULT WHERE "{column}" IS NULL'))
+                # Identifiers come from the constant NOT_NULL_COLUMNS mapping, never user input.
+                stmt = f'UPDATE "{table}" SET "{column}" = DEFAULT WHERE "{column}" IS NULL'  # noqa: S608
+                op.execute(sa.text(stmt))
             op.alter_column(table, column, nullable=nullable)
 
 

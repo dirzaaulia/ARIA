@@ -54,7 +54,16 @@ line-length = 110
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "ASYNC", "RUF"]
+ignore = [
+    "S101",    # assert is used for type narrowing under pyright strict
+    "S603",    # subprocess of fixed binaries; commands pass SafetyPolicyEngine first
+    "S607",    # partial executable names (git, adb, gh) are resolved from PATH on purpose
+    "ASYNC240",  # cheap local Path.exists()/is_file() stat calls
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108", "S311"]
 
 [tool.pyright]
 pythonVersion = "3.13"

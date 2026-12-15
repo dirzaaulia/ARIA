@@ -70,7 +70,9 @@ def test_passkey_registration_strictly_owner_only_and_login_rate_limited(tmp_pat
         assert st1["passkey_enabled"] is True and st1["authenticated"] is False
 
         # 4. Passkey login flow issues 30-day HttpOnly cookie
-        lopt = client.post("/api/auth/passkeys/login/options", headers={"Origin": "https://aria.dirzaaulia.com"})
+        lopt = client.post(
+            "/api/auth/passkeys/login/options", headers={"Origin": "https://aria.dirzaaulia.com"}
+        )
         assert lopt.status_code == 200
         lch_id = lopt.json()["challenge_id"]
         fake_auth = SimpleNamespace(new_sign_count=2)
@@ -156,8 +158,7 @@ def test_cf_access_jwt_strict_owner_only(tmp_path: Path) -> None:
         )
         # Valid JWT for owner email is accepted (zero-click)
         assert (
-            client.get("/api/agents/fleet", headers={"Cf-Access-Jwt-Assertion": owner_jwt}).status_code
-            == 200
+            client.get("/api/agents/fleet", headers={"Cf-Access-Jwt-Assertion": owner_jwt}).status_code == 200
         )
 
 

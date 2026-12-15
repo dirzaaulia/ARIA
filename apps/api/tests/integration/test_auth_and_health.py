@@ -42,10 +42,7 @@ def test_bearer_token_required_when_configured() -> None:
     assert client.get("/health").status_code == 200
     assert client.get("/api/agents/fleet").status_code == 401
     assert client.get("/api/agents/fleet", headers={"Authorization": "Bearer wrong"}).status_code == 401
-    assert (
-        client.get("/api/agents/fleet", headers={"Authorization": "Bearer secret-123"}).status_code
-        == 200
-    )
+    assert client.get("/api/agents/fleet", headers={"Authorization": "Bearer secret-123"}).status_code == 200
 
 
 def test_remote_forwarded_request_rejected_without_token() -> None:

@@ -104,9 +104,7 @@ class ZeroCostLLMRouter:
             call_compat=self._call_openai_compat,
             privacy=privacy,
         )
-        res, ms = await self._run_ranked(
-            candidates, role, lambda r: bool(str(r.get("content", "")).strip())
-        )
+        res, ms = await self._run_ranked(candidates, role, lambda r: bool(str(r.get("content", "")).strip()))
         res["latency_ms"] = ms
         return res
 
@@ -145,10 +143,7 @@ class ZeroCostLLMRouter:
 
     @staticmethod
     def _scrub_messages(messages: list[LLMMessage]) -> list[LLMMessage]:
-        return [
-            replace(m, content=redact_secrets(m.content)) if m.content else m
-            for m in messages
-        ]
+        return [replace(m, content=redact_secrets(m.content)) if m.content else m for m in messages]
 
     async def _call_gemini(
         self, system: str, prompt: str, model: str = "gemini-3-flash-preview"

@@ -12,7 +12,11 @@ from aria.infrastructure.tools.android_tools import resolve_android_cli
 IS_WIN = sys.platform == "win32"
 
 
-async def run_check_cmd(cwd: Path, *cmd: str, timeout: float = 120.0) -> tuple[int, str]:
+async def run_check_cmd(
+    cwd: Path,
+    *cmd: str,
+    timeout: float = 120.0,  # noqa: ASYNC109 - bounds the subprocess wait below
+) -> tuple[int, str]:
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         cwd=str(cwd),

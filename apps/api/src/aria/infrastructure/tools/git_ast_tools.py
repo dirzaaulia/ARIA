@@ -88,11 +88,7 @@ def _exec_find_symbol(cwd: Path, args: dict[str, Any]) -> str:
     for p in sorted(root.rglob("*")):
         if len(hits) >= limit:
             break
-        if (
-            not p.is_file()
-            or any(part in _SKIP_DIRS for part in p.parts)
-            or is_sensitive_file_path(str(p))
-        ):
+        if not p.is_file() or any(part in _SKIP_DIRS for part in p.parts) or is_sensitive_file_path(str(p)):
             continue
         rel = p.relative_to(cwd.resolve()).as_posix()
         symbols = extract_ast_symbols(p, max_symbols=16)
@@ -101,7 +97,14 @@ def _exec_find_symbol(cwd: Path, args: dict[str, Any]) -> str:
             hits.append(f"{rel}: symbols={', '.join(matched_syms)}")
             continue
         if p.stat().st_size <= 160_000 and p.suffix.lower() in {
-            ".py", ".ts", ".tsx", ".js", ".kt", ".kts", ".java", ".swift"
+            ".py",
+            ".ts",
+            ".tsx",
+            ".js",
+            ".kt",
+            ".kts",
+            ".java",
+            ".swift",
         }:
             for idx, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
                 stripped = line.strip()

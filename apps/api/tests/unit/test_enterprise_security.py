@@ -77,9 +77,7 @@ def test_safety_policy_blocks_read_bypass_and_network_exfil(tmp_path: Path) -> N
 
 @pytest.mark.asyncio
 async def test_strict_offline_blocks_acp_cloud_and_mcp(tmp_path: Path) -> None:
-    cfg = WorkPrivacyConfig(
-        enabled=True, strict_local_only=True, allowed_mcp_servers=frozenset({"local-fs"})
-    )
+    cfg = WorkPrivacyConfig(enabled=True, strict_local_only=True, allowed_mcp_servers=frozenset({"local-fs"}))
     assert is_acp_allowed(cfg) is False
     assert is_gateway_allowed(cfg, "ollama", "qwen2.5-coder:7b") is True
     assert is_gateway_allowed(cfg, "corporate", "corp-llm") is True
@@ -174,8 +172,7 @@ async def test_db_backed_sessions_survive_restart_and_rate_limit(tmp_path: Path)
     with TestClient(app2) as c2:
         hdrs = {"x-forwarded-for": "198.51.100.77"}
         codes = [
-            c2.post("/api/auth/session", json={"token": "wrong"}, headers=hdrs).status_code
-            for _ in range(11)
+            c2.post("/api/auth/session", json={"token": "wrong"}, headers=hdrs).status_code for _ in range(11)
         ]
         assert codes[:10] == [401] * 10
         assert codes[10] == 429
@@ -205,8 +202,12 @@ async def test_cancel_mission_resolves_approval_future_and_agent_and_sqlite_wal(
     bus = SimpleNamespace(publish=AsyncMock())
     orch = SimpleNamespace(cancel_mission_agent=AsyncMock())
     svc = MissionService(
-        repo=repo, approvals=approvals, workspaces=SimpleNamespace(),  # type: ignore[arg-type]
-        strategy=SimpleNamespace(), orchestrator=orch, event_bus=bus,  # type: ignore[arg-type]
+        repo=repo,  # type: ignore[arg-type]
+        approvals=approvals,  # type: ignore[arg-type]
+        workspaces=SimpleNamespace(),  # type: ignore[arg-type]
+        strategy=SimpleNamespace(),  # type: ignore[arg-type]
+        orchestrator=orch,  # type: ignore[arg-type]
+        event_bus=bus,  # type: ignore[arg-type]
     )
 
     req = ApprovalRequest(

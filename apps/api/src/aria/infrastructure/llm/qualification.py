@@ -85,9 +85,7 @@ class ModelQualificationService:
         gw_id, base_url, key = self._endpoint(model)
         try:
             if gw_id == "gemini":
-                res = await call_gemini_tools(
-                    key, model.model_id, TOOL_MESSAGES, [TOOL_SPEC], timeout_s=30.0
-                )
+                res = await call_gemini_tools(key, model.model_id, TOOL_MESSAGES, [TOOL_SPEC], timeout_s=30.0)
             else:
                 chat_url = f"{base_url.rstrip('/')}/chat/completions"
                 res = await call_openai_compat_tools(

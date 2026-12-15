@@ -27,9 +27,7 @@ _IGNORED = {
 }
 
 
-def browse_directories(
-    path: str | None = None, allowed_roots: tuple[Path, ...] = ()
-) -> dict[str, Any]:
+def browse_directories(path: str | None = None, allowed_roots: tuple[Path, ...] = ()) -> dict[str, Any]:
     """Lists directories on the local host (Windows drives or macOS/Linux paths)."""
     if not path or not path.strip():
         if allowed_roots:

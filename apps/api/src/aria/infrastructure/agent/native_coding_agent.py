@@ -106,8 +106,12 @@ class NativeCodingAgent:
         for step in range(max_steps):
             if cancel_ev.is_set():
                 return AgentTaskResult(
-                    agent_id="aria-native-zero-cost", role=role, content=last_text,
-                    files_modified=tuple(shared_modified), success=False, error="Cancelled by user",
+                    agent_id="aria-native-zero-cost",
+                    role=role,
+                    content=last_text,
+                    files_modified=tuple(shared_modified),
+                    success=False,
+                    error="Cancelled by user",
                 )
             streamed_step = False
 

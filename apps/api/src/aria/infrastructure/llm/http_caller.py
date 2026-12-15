@@ -206,7 +206,7 @@ async def call_gemini_tools(
     texts: list[str] = []
     calls: list[ToolCall] = []
     for p in resp_parts:
-        if "text" in p and p["text"]:
+        if p.get("text"):
             texts.append(str(p["text"]))
         if "functionCall" in p and isinstance(p["functionCall"], dict):
             fc = p["functionCall"]

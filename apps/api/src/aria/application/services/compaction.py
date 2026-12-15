@@ -5,9 +5,7 @@ from aria.domain.ports import LLMRouterPort
 
 
 def _format_slice(messages: list[ConversationMessage], char_cap: int = 700) -> str:
-    return "\n".join(
-        f"[{m.role.upper()}]: {m.content[:char_cap]}" for m in messages if m.content.strip()
-    )
+    return "\n".join(f"[{m.role.upper()}]: {m.content[:char_cap]}" for m in messages if m.content.strip())
 
 
 def _deterministic_summary(messages: list[ConversationMessage]) -> str:

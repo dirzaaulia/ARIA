@@ -20,8 +20,20 @@ _SKIP_DIRS = frozenset(
 )
 _MAX_FILE_BYTES = 2 * 1024 * 1024
 _RG_EXCLUDE_GLOBS = (
-    "--glob", "!.env", "--glob", "!.env.*", "--glob", "!*.env",
-    "--glob", "!*.pem", "--glob", "!*.key", "--glob", "!*.p12", "--glob", "!*.pfx",
+    "--glob",
+    "!.env",
+    "--glob",
+    "!.env.*",
+    "--glob",
+    "!*.env",
+    "--glob",
+    "!*.pem",
+    "--glob",
+    "!*.key",
+    "--glob",
+    "!*.p12",
+    "--glob",
+    "!*.pfx",
 )
 
 
@@ -41,9 +53,17 @@ async def _exec_grep(cwd: Path, args: dict[str, Any]) -> str:
     limit = max(1, min(int(args.get("max_matches", 40)), 80))
     if rg := shutil.which("rg"):
         proc = await asyncio.create_subprocess_exec(
-            rg, "--line-number", "--no-heading", "--max-count", "10",
-            *_RG_EXCLUDE_GLOBS, pattern, str(root),
-            cwd=str(cwd), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            rg,
+            "--line-number",
+            "--no-heading",
+            "--max-count",
+            "10",
+            *_RG_EXCLUDE_GLOBS,
+            pattern,
+            str(root),
+            cwd=str(cwd),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=20.0)
         lines = [redact_secrets(ln) for ln in out.decode(errors="ignore").splitlines()[:limit]]

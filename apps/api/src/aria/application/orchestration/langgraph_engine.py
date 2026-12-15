@@ -8,12 +8,12 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command, interrupt
+from langgraph.types import Command
 
 from aria.application.context.context_engine import ContextEngine
+from aria.application.orchestration.graph_gates import plan_approval_gate
 from aria.application.orchestration.graph_nodes import (
     build_execution_prompt,
-    build_plan_approval,
     build_verified_lesson,
     cancel_active_session,
     compute_verify_outcome,
@@ -33,7 +33,6 @@ from aria.application.orchestration.swarm_runner import (
 from aria.application.quality.quality_gate import QualityGateService
 from aria.domain.entities import AgentRole, ExecutionMode
 from aria.domain.events import DomainEvent, EventKind
-from aria.domain.policies import SafetyPolicyEngine
 from aria.domain.ports import (
     AgentGatewayPort,
     ApprovalCallback,
@@ -113,8 +112,11 @@ class LangGraphOrchestrator:
     async def _context_node(self, state: MissionGraphState) -> dict[str, Any]:
         t0 = time.perf_counter()
         ctx_text, m = await self._context.build_context(
-            state["mission_id"], state["workspace_id"], Path(state["worktree_path"]),
-            state["objective"], AgentRole.IMPLEMENTER,
+            state["mission_id"],
+            state["workspace_id"],
+            Path(state["worktree_path"]),
+            state["objective"],
+            AgentRole.IMPLEMENTER,
         )
         payload = manifest_to_payload(m)
         await self._emit(state["mission_id"], EventKind.CONTEXT_BUILT, payload)
@@ -126,29 +128,15 @@ class LangGraphOrchestrator:
         roles = self._strategy.select_roles(state["objective"], mode)
         steps = await self._strategy.draft_plan(state["objective"], state.get("context_text", ""), mode)
         await self._emit(
-            state["mission_id"], EventKind.PLAN_CREATED,
+            state["mission_id"],
+            EventKind.PLAN_CREATED,
             {"mode": mode.value, "steps": steps, "roles": [r.value for r in roles]},
         )
         await self._span(state["mission_id"], "graph.plan", {"mode": mode.value}, t0)
         return {"plan_steps": steps}
 
     async def _approval_gate_node(self, state: MissionGraphState) -> dict[str, Any]:
-        safety = SafetyPolicyEngine.evaluate_command(state["objective"])
-        if not safety.allowed:
-            return {"approved": False, "agent_output": f"Blocked by safety policy: {safety.reason}"}
-        if state["mode"] != ExecutionMode.MISSION.value and not safety.requires_approval:
-            return {"approved": True}
-        apr_id = f"apr-{state['mission_id']}-plan"
-        if await self._approvals.get_approval(apr_id) is None:
-            req = build_plan_approval(state, apr_id, safety)
-            await self._approvals.create_approval(req)
-            await self._emit(
-                state["mission_id"], EventKind.APPROVAL_REQUIRED,
-                {"approval_id": req.id, "title": req.title, "details": req.details},
-            )
-        decision = interrupt({"approval_id": apr_id, "title": "Approve execution plan"})
-        ok = bool(decision.get("approved", False)) if isinstance(decision, dict) else bool(decision)
-        return {"approved": ok, "agent_output": "" if ok else "Rejected at human approval gate."}
+        return await plan_approval_gate(state, self._approvals, self._emit)
 
     async def _execute_node(self, state: MissionGraphState) -> dict[str, Any]:
         t0, role = time.perf_counter(), select_execution_role(state["objective"])
@@ -166,28 +154,41 @@ class LangGraphOrchestrator:
             self._llm, state, self._emit, build_execution_prompt
         )
         executed = await execute_hybrid_gateways(
-            acp=self._agent, native=self._native, state=state, prompt=prompt, role=role,
-            publish=self._bus.publish, wait_permission=self._wait_permission,
+            acp=self._agent,
+            native=self._native,
+            state=state,
+            prompt=prompt,
+            role=role,
+            publish=self._bus.publish,
+            wait_permission=self._wait_permission,
             active_sessions=self._active_sessions,
         )
         if executed is not None:
             engine_used, res = executed
             await self._span(state["mission_id"], f"graph.execute.{engine_used}", {"role": role.value}, t0)
             return {
-                "agent_output": res.content, "files_modified": list(res.files_modified),
-                "execution_applied": True, "engine_used": engine_used,
-                "swarm_brief": brief, "review_needs_fix": False,
+                "agent_output": res.content,
+                "files_modified": list(res.files_modified),
+                "execution_applied": True,
+                "engine_used": engine_used,
+                "swarm_brief": brief,
+                "review_needs_fix": False,
             }
         sys_p = f"You are A.R.I.A. {role.value} on {state['worktree_path']}. Provide concrete code."
         llm_res = await self._llm.complete(system=sys_p, prompt=prompt, role=role)
         await self._span(
-            state["mission_id"], "graph.execute.llm",
-            {"provider": llm_res.get("provider"), "model": llm_res.get("model")}, t0,
+            state["mission_id"],
+            "graph.execute.llm",
+            {"provider": llm_res.get("provider"), "model": llm_res.get("model")},
+            t0,
         )
         return {
-            "agent_output": str(llm_res.get("content", "")), "files_modified": [],
-            "execution_applied": False, "engine_used": "llm-text",
-            "swarm_brief": brief, "review_needs_fix": False,
+            "agent_output": str(llm_res.get("content", "")),
+            "files_modified": [],
+            "execution_applied": False,
+            "engine_used": "llm-text",
+            "swarm_brief": brief,
+            "review_needs_fix": False,
         }
 
     async def _verify_node(self, state: MissionGraphState) -> dict[str, Any]:

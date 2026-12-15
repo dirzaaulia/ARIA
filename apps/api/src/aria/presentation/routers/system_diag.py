@@ -1,5 +1,6 @@
 """Automated live local system diagnosis endpoint (`GET /api/system/diagnose`)."""
 
+import logging
 import shutil
 import socket
 import sys
@@ -15,6 +16,8 @@ from aria.infrastructure.acp.acp_runner import resolve_agy_binary
 from aria.infrastructure.tools.android_tools import resolve_adb_cli
 from aria.presentation.container import AppContainer
 from aria.service_manager import is_service_installed
+
+logger = logging.getLogger("aria.system_diag")
 
 router = APIRouter(prefix="/api/system", tags=["System Diagnostics"])
 
@@ -34,7 +37,7 @@ async def _check_ollama(configured_url: str) -> dict[str, Any]:
                     "fix_cmd": None if items else "ollama pull qwen2.5-coder:7b",
                 }
     except Exception:
-        pass
+        logger.debug("ollama probe failed", exc_info=True)
     fix = (
         "brew install ollama && ollama pull qwen2.5-coder:7b"
         if sys.platform == "darwin"
@@ -137,8 +140,10 @@ async def diagnose_local_system(request: Request) -> dict[str, Any]:
         },
     ]
 
-    core_score = (35 if db_ok else 0) + (25 if git_bin else 0) + (
-        40 if (agy_status == "ok" or usable or ollama_chk["status"] == "ok") else 0
+    core_score = (
+        (35 if db_ok else 0)
+        + (25 if git_bin else 0)
+        + (40 if (agy_status == "ok" or usable or ollama_chk["status"] == "ok") else 0)
     )
     summary = (
         "Ready to code on this machine."

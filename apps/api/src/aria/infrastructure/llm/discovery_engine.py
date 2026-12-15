@@ -40,8 +40,10 @@ def _is_free_entry(gateway_id: str, item: dict[str, Any]) -> bool:
         return not any(x in mid for x in ("whisper", "guard", "orpheus"))
     if gateway_id == "openrouter":
         pricing = item.get("pricing") or {}
-        return ":free" in mid or "stealth/" in mid or (
-            str(pricing.get("prompt")) == "0" and str(pricing.get("completion")) == "0"
+        return (
+            ":free" in mid
+            or "stealth/" in mid
+            or (str(pricing.get("prompt")) == "0" and str(pricing.get("completion")) == "0")
         )
     if gateway_id == "kilo":
         pricing = item.get("pricing") or {}
