@@ -2,6 +2,7 @@ import { req } from "./http";
 import type {
   AndroidDeviceItem,
   GitHubReposResponse,
+  HfRadarItem,
   NativePickResponse,
   ScheduledMissionItem,
 } from "./opsTypes";
@@ -57,4 +58,5 @@ export const ariaOpsApi = {
       method: "POST",
       body: JSON.stringify({ token }),
     }),
+  getHfRadar: () => req<HfRadarItem[]>("/api/agents/fleet/hf-radar"),
 };

@@ -59,24 +59,38 @@ def _is_free_entry(gateway_id: str, item: dict[str, Any]) -> bool:
     if gateway_id == "llm7":
         pricing = item.get("pricing") or {}
         return item.get("tier") == "free" or pricing.get("input") == 0
+    if gateway_id == "corporate":
+        return not (
+            mid in {"auto", "auto-with-model", "smart-review", "highlight_review"}
+            or mid.startswith("baai/")
+        )
     return True
 
 
 def _extract_model(spec: GatewaySpec, item: dict[str, Any]) -> RegisteredModel:
     raw_id = str(item.get("id") or item.get("name", "")).removeprefix("models/")
+    owned_by = str(item.get("owned_by") or "").strip().lower()
     display = str(item.get("displayName") or item.get("name") or raw_id)[:155]
     ctx = item.get("context_length") or item.get("inputTokenLimit")
     if spec.tier == "L":
         auth_mode, acc_type, prio = "local", "local", 90
     elif spec.tier == "C":
-        auth_mode, acc_type, prio = "api-key", "corporate", 90
+        auth_mode, acc_type, prio = "api-key", "free-tier" if owned_by else "corporate", 85
     else:
         auth_mode = "anonymous" if spec.allows_anonymous_chat else "api-key"
         acc_type = "stealth" if "stealth/" in raw_id or raw_id == "big-pickle" else "free-tier"
         prio = 60 if spec.tier == "A" else 40
+    gw_status = str(item.get("status") or "").lower()
+    bench = item.get("benchmark_score")
+    lat = item.get("avg_latency_ms")
+    lifecycle = (
+        ModelLifecycle.ACTIVE
+        if (gw_status == "active" and isinstance(bench, int | float))
+        else ModelLifecycle.DISCOVERED
+    )
     return RegisteredModel(
         id=f"{spec.id}:{raw_id}",
-        provider=spec.name,
+        provider=f"{spec.name} ({owned_by})" if (spec.tier == "C" and owned_by) else spec.name,
         gateway=spec.id,
         model_id=raw_id,
         display_name=display,
@@ -86,7 +100,10 @@ def _extract_model(spec: GatewaySpec, item: dict[str, Any]) -> RegisteredModel:
         capabilities=_infer_capabilities(raw_id),
         context_window=int(ctx) if isinstance(ctx, int) else None,
         pricing={"input": 0.0, "output": 0.0},
-        status=ModelLifecycle.DISCOVERED,
+        status=lifecycle,
+        health_score=float(item.get("health_score") or 100.0),
+        benchmark_score=float(bench) if isinstance(bench, int | float) else 0.0,
+        avg_latency_ms=float(lat) if isinstance(lat, int | float) else 0.0,
         priority=prio,
         discovery_source=f"{spec.id}:catalog",
     )

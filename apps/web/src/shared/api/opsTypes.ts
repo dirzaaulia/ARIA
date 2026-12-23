@@ -41,3 +41,12 @@ export interface NativePickResponse {
   path: string | null;
   detail?: string;
 }
+
+export interface HfRadarItem {
+  id: string;
+  likes: number;
+  downloads: number;
+  family: string;
+  zero_cost_routes: string[];
+  available_zero_cost: boolean;
+}

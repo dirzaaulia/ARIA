@@ -22,6 +22,11 @@ export function FleetPanel() {
     queryFn: ariaApi.getLiveFreeModels,
     enabled: showCatalog,
   });
+  const { data: hfRadar = [] } = useQuery({
+    queryKey: ["fleet-hf-radar"],
+    queryFn: ariaApi.getHfRadar,
+    enabled: showCatalog,
+  });
   const { data: mcpTools = [], isFetching: toolsLoading } = useQuery({
     queryKey: ["mcp-tools", selectedMcp],
     queryFn: () => ariaApi.getMcpServerTools(selectedMcp!),
@@ -75,16 +80,33 @@ export function FleetPanel() {
           </button>
         </div>
         {showCatalog && (
-          <div className="p-3 rounded bg-black border border-zinc-900 text-[11px] font-mono space-y-1.5">
+          <div className="p-3 rounded bg-black border border-zinc-900 text-[11px] font-mono space-y-2">
             {catalogLoading ? (
-              <div className="text-zinc-400">Querying Gemini, Groq & OpenRouter :free...</div>
+              <div className="text-zinc-400">Querying jarvis-gateway &amp; Hugging Face Hub...</div>
             ) : liveCatalog ? (
-              Object.entries(liveCatalog).map(([prov, models]) => (
-                <div key={prov}>
-                  <span className="text-emerald-400 uppercase">{prov}:</span>{" "}
-                  <span className="text-zinc-400">{models.join(", ") || "none"}</span>
-                </div>
-              ))
+              <>
+                {Object.entries(liveCatalog).map(([prov, models]) => (
+                  <div key={prov}>
+                    <span className="text-teal-400 uppercase">{prov}:</span>{" "}
+                    <span className="text-zinc-400">{models.join(", ") || "none"}</span>
+                  </div>
+                ))}
+                {hfRadar.length > 0 && (
+                  <div className="pt-2 border-t border-zinc-900 space-y-1">
+                    <div className="text-[10px] text-teal-300 uppercase tracking-wider">
+                      Hugging Face Hub Trending ($0 Matched)
+                    </div>
+                    {hfRadar.slice(0, 6).map((h) => (
+                      <div key={h.id} className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="text-zinc-200 truncate">{h.id}</span>
+                        <span className={h.available_zero_cost ? "text-teal-400" : "text-zinc-500"}>
+                          {h.available_zero_cost ? `$0 via ${h.zero_cost_routes[0]}` : `${h.family} (local/GGUF)`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             ) : null}
           </div>
         )}

@@ -115,6 +115,16 @@ async def get_live_free_models(request: Request) -> dict[str, list[str]]:
     return await c.llm_router.discover_live_free_models()
 
 
+@router.get("/agents/fleet/hf-radar")
+async def get_hf_trending_radar(request: Request) -> list[dict[str, Any]]:
+    from aria.infrastructure.llm.hf_radar import fetch_hf_trending_radar
+
+    c = _container(request)
+    live = await c.llm_router.discover_live_free_models()
+    available = [mid for mids in live.values() for mid in mids]
+    return await fetch_hf_trending_radar(available)
+
+
 @router.get("/agents/fleet/registry")
 async def list_model_registry(
     request: Request,
