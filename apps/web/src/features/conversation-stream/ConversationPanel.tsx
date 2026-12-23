@@ -8,6 +8,7 @@ import { ariaApi } from "@/shared/api/client";
 import type { EnginePreference, ExecutionMode } from "@/shared/api/types";
 import { CollapsibleResponseBody } from "./CollapsibleResponseBody";
 import { ConversationMessageCard } from "./ConversationMessageCard";
+import { InlineApprovalStrip } from "./InlineApprovalStrip";
 import { PromptComposer } from "./PromptComposer";
 import { TurnProcessAccordion } from "./TurnProcessAccordion";
 import { useVoiceSpeech } from "./useVoiceSpeech";
@@ -131,12 +132,9 @@ export function ConversationPanel() {
             </span>
           )}
           {runningMission?.status === "waiting_approval" && (
-            <button
-              onClick={() => setTab("approvals")}
-              className="px-2.5 py-1 rounded bg-amber-400 text-black text-xs font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <ShieldAlert className="w-3.5 h-3.5" /> Approval Required
-            </button>
+            <span className="px-2 py-0.5 rounded bg-amber-400/90 text-black text-[11px] font-semibold flex items-center gap-1">
+              <ShieldAlert className="w-3 h-3" /> Approval Pending
+            </span>
           )}
           <button
             onClick={() => setTab("diff")}
@@ -208,6 +206,8 @@ export function ConversationPanel() {
           <span className="truncate">{actionError.message}</span>
         </div>
       )}
+
+      <InlineApprovalStrip missionId={runningMission?.id} />
 
       <PromptComposer
         prompt={prompt}

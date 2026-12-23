@@ -12,6 +12,7 @@ class ExecutionMode(StrEnum):
     DIRECT = "direct"
     TEAM = "team"
     MISSION = "mission"
+    ORCHESTRATOR = "orchestrator"
 
 
 class MissionStatus(StrEnum):
@@ -121,6 +122,8 @@ class AgentTaskResult:
     error: str | None = None
     tokens_in: int = 0
     tokens_out: int = 0
+    model_used: str = ""
+    duration_ms: int = 0
 
 
 @dataclass(frozen=True)

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from aria.application.orchestration.graph_state import MissionGraphState
+from aria.application.orchestration.strategies import is_read_only_plan_command
 from aria.domain.entities import AgentRole, AgentTaskResult, ApprovalRequest, ApprovalStatus
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.policies import SafetyDecision
@@ -29,6 +30,8 @@ def route_after_verify(state: MissionGraphState) -> str:
 
 
 def select_execution_role(objective: str) -> AgentRole:
+    if is_read_only_plan_command(objective):
+        return AgentRole.RESEARCHER
     low = objective.lower()
     if "android" in low or "compose" in low or "kotlin" in low:
         return AgentRole.ANDROID_SPECIALIST
@@ -48,8 +51,15 @@ def build_execution_prompt(state: MissionGraphState) -> str:
         if feedback
         else ""
     )
+    ro_directive = (
+        "\n\n[READ-ONLY PLANNING MODE]: Inspect relevant files using read-only tools only. "
+        "Present a structured plan or clarifying questions and STOP for user approval. "
+        "Do NOT edit files or execute implementation changes."
+        if is_read_only_plan_command(state["objective"])
+        else ""
+    )
     return (
-        f"Objective: {state['objective']}\n\nPlan:\n{steps_txt}"
+        f"Objective: {state['objective']}{ro_directive}\n\nPlan:\n{steps_txt}"
         f"{hist_block}{brief_block}{retry_block}\n\nContext:\n{state['context_text']}"
     )
 
@@ -145,27 +155,34 @@ async def execute_hybrid_gateways(
     publish: Callable[[DomainEvent], Awaitable[None]],
     wait_permission: ApprovalCallback | None,
     active_sessions: dict[str, tuple[AgentGatewayPort, str]] | None = None,
+    opencode: AgentGatewayPort | None = None,
 ) -> tuple[str, AgentTaskResult] | None:
     engine = state.get("engine", "auto")
     if engine == "native" and native is not None:
         res = await _run_gateway(native, state, prompt, role, publish, wait_permission, active_sessions)
         return ("native", res) if res.success else None
     if engine in ("auto", "acp"):
-        acp_res = await _run_gateway(acp, state, prompt, role, publish, wait_permission, active_sessions)
-        if acp_res.success:
-            return ("acp", acp_res)
+        if (await acp.discover()).available or engine == "acp":
+            acp_res = await _run_gateway(acp, state, prompt, role, publish, wait_permission, active_sessions)
+            if acp_res.success:
+                return ("acp", acp_res)
+            fail_reason = acp_res.error or "ACP failed"
+        else:
+            fail_reason = "agy CLI not installed"
+        if engine == "auto" and opencode is not None and (await opencode.discover()).available:
+            oc_res = await _run_gateway(
+                opencode, state, prompt, role, publish, wait_permission, active_sessions
+            )
+            if oc_res.success:
+                return ("opencode", oc_res)
+            fail_reason = oc_res.error or fail_reason
         if engine == "auto" and native is not None:
             await publish(
                 DomainEvent(
                     mission_id=state["mission_id"],
                     kind=EventKind.THOUGHT_DELTA,
                     agent_role=role.value,
-                    payload={
-                        "text": (
-                            f"[Hybrid Failover] ACP unavailable ({acp_res.error}); "
-                            "switching to Native $0 Engine...\n"
-                        )
-                    },
+                    payload={"text": f"[Hybrid Routing] {fail_reason}; running on Native $0 Engine...\n"},
                 )
             )
             nat_res = await _run_gateway(

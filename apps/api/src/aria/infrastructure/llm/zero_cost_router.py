@@ -54,6 +54,7 @@ class ZeroCostLLMRouter:
         except ValueError:
             self._policy = RoutingPolicy.HYBRID_ADAPTIVE
         self._rr_cursor = 0
+        self._sticky_models: dict[str, str] = {}
 
     def get_routing_policy(self) -> RoutingPolicy:
         return self._policy
@@ -115,7 +116,10 @@ class ZeroCostLLMRouter:
             privacy=privacy,
             policy=self._policy,
             rr_cursor=cursor,
+            preferred_id=self._sticky_models.get(role.value),
         )
+        if ranked:
+            self._sticky_models[role.value] = ranked[0].model_id
         candidates = build_text_candidates(
             models=ranked,
             settings=self._settings,
@@ -152,7 +156,10 @@ class ZeroCostLLMRouter:
             privacy=privacy,
             policy=self._policy,
             rr_cursor=cursor,
+            preferred_id=self._sticky_models.get(role.value),
         )
+        if ranked:
+            self._sticky_models[role.value] = ranked[0].model_id
         candidates = build_tool_candidates(
             models=ranked,
             settings=self._settings,

@@ -5,6 +5,14 @@ from aria.domain.policies import SafetyPolicyEngine
 from aria.domain.ports import LLMRouterPort
 
 
+def is_read_only_plan_command(objective: str) -> bool:
+    """Return True when objective invokes /plan or /grill-me (must stay read-only)."""
+    low = objective.strip().lower()
+    return low in {"/plan", "/grill-me"} or low.startswith(
+        ("/plan ", "/plan\n", "/grill-me ", "/grill-me\n")
+    )
+
+
 class OrchestrationStrategy:
     """Selects ExecutionMode and builds focused multi-role plans at $0 cost."""
 
@@ -15,13 +23,15 @@ class OrchestrationStrategy:
         return SafetyPolicyEngine.classify_execution_mode(objective, requested)
 
     def select_roles(self, objective: str, mode: ExecutionMode) -> list[AgentRole]:
+        if is_read_only_plan_command(objective):
+            return [AgentRole.RESEARCHER]
         lowered = objective.lower()
         is_android = any(k in lowered for k in ("android", "kotlin", "compose", "gradle", "kmp", "loottrack"))
         primary = AgentRole.ANDROID_SPECIALIST if is_android else AgentRole.IMPLEMENTER
 
         if mode == ExecutionMode.DIRECT:
             return [primary]
-        if mode == ExecutionMode.TEAM:
+        if mode in (ExecutionMode.TEAM, ExecutionMode.ORCHESTRATOR):
             return [AgentRole.PLANNER, primary, AgentRole.CODE_REVIEWER]
         return [
             AgentRole.PLANNER,

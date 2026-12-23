@@ -12,15 +12,15 @@ export interface SlashCommandItem {
 export const SLASH_COMMANDS: SlashCommandItem[] = [
   {
     command: "/plan",
-    description: "Create a structured step-by-step plan before editing",
+    description: "Read-only: inspect codebase & propose plan before editing",
     action: "prefix",
-    insertText: "/plan Inspect the codebase and propose a concise step-by-step plan before making edits: ",
+    insertText: "/plan ",
   },
   {
     command: "/grill-me",
-    description: "Interview & clarify design decisions one question at a time",
+    description: "Read-only: clarify design decisions one question at a time",
     action: "prefix",
-    insertText: "/grill-me Ask clarifying questions one at a time before implementing: ",
+    insertText: "/grill-me ",
   },
   {
     command: "/review",
@@ -41,18 +41,26 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   },
 ];
 
+export function getMatchingSlashCommands(query: string): SlashCommandItem[] {
+  const normalized = query.trimStart().toLowerCase();
+  if (!normalized.startsWith("/") || /\s/.test(normalized)) return [];
+  return SLASH_COMMANDS.filter((c) => c.command.startsWith(normalized));
+}
+
+export function isBareSlashCommand(query: string): boolean {
+  const trimmed = query.trim().toLowerCase();
+  return ["/plan", "/grill-me", "/review", "/verify"].includes(trimmed);
+}
+
 interface SlashCommandMenuProps {
   query: string;
+  selectedIndex?: number;
   onSelect: (item: SlashCommandItem) => void;
   onModeMission?: (mode: ExecutionMode) => void;
 }
 
-export function SlashCommandMenu({ query, onSelect }: SlashCommandMenuProps) {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized.startsWith("/") || normalized.includes(" ")) {
-    return null;
-  }
-  const matches = SLASH_COMMANDS.filter((c) => c.command.startsWith(normalized));
+export function SlashCommandMenu({ query, selectedIndex = 0, onSelect }: SlashCommandMenuProps) {
+  const matches = getMatchingSlashCommands(query);
   if (matches.length === 0) return null;
 
   return (
@@ -61,12 +69,14 @@ export function SlashCommandMenu({ query, onSelect }: SlashCommandMenuProps) {
       aria-label="Slash commands"
       className="mb-1.5 rounded-lg border border-zinc-800 bg-zinc-950/95 p-1 shadow-xl space-y-0.5"
     >
-      {matches.map((item) => (
+      {matches.map((item, idx) => (
         <button
           key={item.command}
           type="button"
           onClick={() => onSelect(item)}
-          className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-zinc-800/80 flex items-center justify-between gap-3 cursor-pointer"
+          className={`w-full text-left px-2.5 py-1.5 rounded-md flex items-center justify-between gap-3 cursor-pointer ${
+            idx === selectedIndex ? "bg-teal-950/70 border border-teal-800/60" : "hover:bg-zinc-800/80"
+          }`}
         >
           <span className="text-[11px] font-mono text-emerald-400">{item.command}</span>
           <span className="text-[11px] text-zinc-400 truncate">{item.description}</span>

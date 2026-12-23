@@ -12,6 +12,8 @@ import { ArtifactGallery, type ArtifactItem } from "./ArtifactGallery";
 interface ToolStep {
   callId: string;
   label: string;
+  detail?: string;
+  outputPreview?: string;
   status: "running" | "completed" | "failed" | "auto_approved" | "denied";
   reason?: string;
 }
@@ -80,11 +82,14 @@ export function TurnProcessAccordion({
       } else if (ev.kind === "tool_invoked") {
         const callId = String(ev.payload?.call_id ?? `${toolMap.size}`);
         const label = String(ev.payload?.tool ?? "tool");
-        toolMap.set(callId, { callId, label, status: "running" });
+        const detail = typeof ev.payload?.detail === "string" ? ev.payload.detail : undefined;
+        toolMap.set(callId, { callId, label, detail, status: "running" });
       } else if (ev.kind === "tool_observed") {
         const callId = String(ev.payload?.call_id ?? "");
         const statusRaw = String(ev.payload?.status ?? "completed");
         const reason = typeof ev.payload?.reason === "string" ? ev.payload.reason : undefined;
+        const outputPreview =
+          typeof ev.payload?.output_preview === "string" ? ev.payload.output_preview : undefined;
         const status: ToolStep["status"] =
           statusRaw === "failed"
             ? "failed"
@@ -97,8 +102,9 @@ export function TurnProcessAccordion({
         if (existing) {
           existing.status = status;
           if (reason) existing.reason = reason;
+          if (outputPreview) existing.outputPreview = outputPreview;
         } else if (callId) {
-          toolMap.set(callId, { callId, label: callId, status, reason });
+          toolMap.set(callId, { callId, label: callId, status, reason, outputPreview });
         }
       }
     }
@@ -183,36 +189,47 @@ export function TurnProcessAccordion({
           {tools.length > 0 && (
             <div className="space-y-1 font-mono">
               {tools.map((t) => (
-                <div
+                <details
                   key={t.callId}
-                  className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-zinc-950 border border-zinc-800/80"
+                  className="rounded bg-zinc-950 border border-zinc-800/80 px-2 py-1"
                 >
-                  <span className="flex items-center gap-1.5 text-zinc-300 truncate">
-                    <Wrench className="w-3 h-3 text-zinc-400 flex-shrink-0" />
-                    <span className="truncate">{t.label}</span>
-                  </span>
-                  <span
-                    className={cn(
-                      "text-[10px] flex items-center gap-1 flex-shrink-0",
-                      t.status === "running"
-                        ? "text-sky-400"
-                        : t.status === "failed" || t.status === "denied"
-                          ? "text-rose-400"
-                          : "text-emerald-400"
-                    )}
-                  >
-                    {t.status === "running" ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : t.status === "auto_approved" ? (
-                      <ShieldCheck className="w-3 h-3" />
-                    ) : t.status === "failed" || t.status === "denied" ? (
-                      <XCircle className="w-3 h-3" />
-                    ) : (
-                      <CheckCircle2 className="w-3 h-3" />
-                    )}
-                    <span>{t.status}</span>
-                  </span>
-                </div>
+                  <summary className="flex items-center justify-between gap-2 cursor-pointer list-none">
+                    <span className="flex items-center gap-1.5 text-zinc-300 truncate">
+                      <Wrench className="w-3 h-3 text-zinc-400 flex-shrink-0" />
+                      <span className="truncate">
+                        {t.label}
+                        {t.detail ? ` · ${t.detail}` : ""}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "text-[10px] flex items-center gap-1 flex-shrink-0",
+                        t.status === "running"
+                          ? "text-sky-400"
+                          : t.status === "failed" || t.status === "denied"
+                            ? "text-rose-400"
+                            : "text-emerald-400"
+                      )}
+                    >
+                      {t.status === "running" ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : t.status === "auto_approved" ? (
+                        <ShieldCheck className="w-3 h-3" />
+                      ) : t.status === "failed" || t.status === "denied" ? (
+                        <XCircle className="w-3 h-3" />
+                      ) : (
+                        <CheckCircle2 className="w-3 h-3" />
+                      )}
+                      <span>{t.status}</span>
+                    </span>
+                  </summary>
+                  {(t.outputPreview || t.reason) && (
+                    <div className="mt-1 pt-1 border-t border-zinc-900 text-[10px] text-zinc-400 break-words">
+                      {t.reason && <div className="text-amber-300">{t.reason}</div>}
+                      {t.outputPreview && <div>{t.outputPreview}</div>}
+                    </div>
+                  )}
+                </details>
               ))}
             </div>
           )}

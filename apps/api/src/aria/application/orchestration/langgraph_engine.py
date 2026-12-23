@@ -63,11 +63,13 @@ class LangGraphOrchestrator:
         memory: MemoryStorePort | None = None,
         permission_waiter: ApprovalCallback | None = None,
         native_agent: AgentGatewayPort | None = None,
+        opencode_agent: AgentGatewayPort | None = None,
     ) -> None:
         self._context = context_engine
         self._strategy = strategy
         self._agent = agent_gateway
         self._native = native_agent
+        self._opencode = opencode_agent
         self._llm = llm_router
         self._quality = quality_gate
         self._approvals = approvals
@@ -112,11 +114,8 @@ class LangGraphOrchestrator:
     async def _context_node(self, state: MissionGraphState) -> dict[str, Any]:
         t0 = time.perf_counter()
         ctx_text, m = await self._context.build_context(
-            state["mission_id"],
-            state["workspace_id"],
-            Path(state["worktree_path"]),
-            state["objective"],
-            AgentRole.IMPLEMENTER,
+            state["mission_id"], state["workspace_id"], Path(state["worktree_path"]),
+            state["objective"], AgentRole.IMPLEMENTER,
         )
         payload = manifest_to_payload(m)
         await self._emit(state["mission_id"], EventKind.CONTEXT_BUILT, payload)
@@ -154,28 +153,27 @@ class LangGraphOrchestrator:
             self._llm, state, self._emit, build_execution_prompt
         )
         executed = await execute_hybrid_gateways(
-            acp=self._agent,
-            native=self._native,
-            state=state,
-            prompt=prompt,
-            role=role,
-            publish=self._bus.publish,
-            wait_permission=self._wait_permission,
+            acp=self._agent, native=self._native, opencode=self._opencode, state=state, prompt=prompt,
+            role=role, publish=self._bus.publish, wait_permission=self._wait_permission,
             active_sessions=self._active_sessions,
         )
         if executed is not None:
             engine_used, res = executed
+            elapsed_ms = res.duration_ms or int((time.perf_counter() - t0) * 1000)
             await self._span(state["mission_id"], f"graph.execute.{engine_used}", {"role": role.value}, t0)
             return {
                 "agent_output": res.content,
                 "files_modified": list(res.files_modified),
                 "execution_applied": True,
                 "engine_used": engine_used,
+                "model_used": res.model_used,
+                "duration_ms": elapsed_ms,
                 "swarm_brief": brief,
                 "review_needs_fix": False,
             }
         sys_p = f"You are A.R.I.A. {role.value} on {state['worktree_path']}. Provide concrete code."
         llm_res = await self._llm.complete(system=sys_p, prompt=prompt, role=role)
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
         await self._span(
             state["mission_id"],
             "graph.execute.llm",
@@ -187,6 +185,8 @@ class LangGraphOrchestrator:
             "files_modified": [],
             "execution_applied": False,
             "engine_used": "llm-text",
+            "model_used": str(llm_res.get("model", "")),
+            "duration_ms": elapsed_ms,
             "swarm_brief": brief,
             "review_needs_fix": False,
         }

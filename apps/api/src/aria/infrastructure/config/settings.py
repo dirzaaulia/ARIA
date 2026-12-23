@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     acp_quota_cooldown_s: int = 3600
     auto_qualify_enabled: bool = True
     auto_qualify_interval_s: int = 900
-    auto_qualify_batch_size: int = 12
+    auto_qualify_batch_size: int = 24
     routing_policy: str = "hybrid_adaptive"
     native_agent_max_steps: int = 18
 

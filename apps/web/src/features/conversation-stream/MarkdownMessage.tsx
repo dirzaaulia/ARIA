@@ -2,7 +2,9 @@
 
 import { isValidElement, type ReactNode } from "react";
 import Markdown from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
+import "highlight.js/styles/github-dark.css";
 import { MessageCopyButton } from "./MessageCopyButton";
 
 function extractCodeText(children: ReactNode): { lang: string; code: string } {
@@ -20,6 +22,7 @@ export function MarkdownMessage({ content }: { content: string }) {
     <div className="space-y-2 text-[13px] leading-relaxed text-zinc-200 break-words">
       <Markdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeHighlight]}
         components={{
           h1: ({ children }) => <h1 className="text-base font-bold text-white mt-3 mb-1">{children}</h1>,
           h2: ({ children }) => <h2 className="text-sm font-bold text-white mt-2.5 mb-1">{children}</h2>,

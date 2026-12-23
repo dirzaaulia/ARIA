@@ -1,10 +1,15 @@
 "use client";
 
 import { ArrowUp, AudioLines, Loader2, Mic, MicOff, Minimize2, Volume2, VolumeX } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EnginePreference, ExecutionMode } from "@/shared/api/types";
 import { cn } from "@/shared/lib/utils";
-import { SlashCommandMenu, type SlashCommandItem } from "./SlashCommandMenu";
+import {
+  getMatchingSlashCommands,
+  isBareSlashCommand,
+  SlashCommandMenu,
+  type SlashCommandItem,
+} from "./SlashCommandMenu";
 import { useVoiceSpeech } from "./useVoiceSpeech";
 
 interface PromptComposerProps {
@@ -23,11 +28,12 @@ interface PromptComposerProps {
   isSending: boolean;
 }
 
-const MODE_LABELS: Array<{ value: ExecutionMode; label: string }> = [
-  { value: "auto", label: "Auto" },
-  { value: "direct", label: "Direct" },
-  { value: "team", label: "Team" },
-  { value: "mission", label: "Mission" },
+const MODE_LABELS: Array<{ value: ExecutionMode; label: string; tip: string }> = [
+  { value: "auto", label: "Auto", tip: "Auto-select Direct, Team, or Mission by task scope" },
+  { value: "direct", label: "Direct", tip: "Single agent fast pass (chat or small edit)" },
+  { value: "team", label: "Team", tip: "Planner -> Implementer -> Code Reviewer" },
+  { value: "mission", label: "Mission", tip: "Full worktree isolation + approval + security/tests" },
+  { value: "orchestrator", label: "Orchestrator", tip: "Smartest Planner + fastest Executor ($0)" },
 ];
 
 const ENGINE_LABELS: Array<{ value: EnginePreference; label: string }> = [
@@ -52,6 +58,10 @@ export function PromptComposer({
   isSending,
 }: PromptComposerProps) {
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashHint, setSlashHint] = useState<string | null>(null);
+  const slashMatches = getMatchingSlashCommands(prompt);
+  const activeModeTip = MODE_LABELS.find((m) => m.value === mode)?.tip ?? "";
 
   const dictVoice = useVoiceSpeech({
     lang: "id-ID",
@@ -85,20 +95,51 @@ export function PromptComposer({
   return (
     <div className="px-4 py-2.5 bg-[#050505]">
       <div className="max-w-3xl mx-auto rounded-xl border border-zinc-800/90 bg-[#0b0b0e] focus-within:border-zinc-600 transition px-3 pt-2.5 pb-2 shadow-lg">
-        <SlashCommandMenu query={prompt} onSelect={handleSlashSelect} />
+        <SlashCommandMenu query={prompt} selectedIndex={slashIndex} onSelect={handleSlashSelect} />
+        {slashHint && (
+          <div className="mb-1.5 px-2 py-1 rounded bg-amber-950/60 border border-amber-800/60 text-[11px] font-mono text-amber-200">
+            {slashHint}
+          </div>
+        )}
         <textarea
           ref={taRef}
           rows={1}
           value={prompt}
-          onChange={(e) => onPromptChange(e.target.value)}
+          onChange={(e) => {
+            setSlashIndex(0);
+            if (slashHint) setSlashHint(null);
+            onPromptChange(e.target.value);
+          }}
           onKeyDown={(e) => {
+            if (slashMatches.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSlashIndex((i) => (i + 1) % slashMatches.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+                return;
+              }
+              if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                e.preventDefault();
+                const picked = slashMatches[slashIndex] ?? slashMatches[0];
+                if (picked) handleSlashSelect(picked);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
+              if (isBareSlashCommand(prompt)) {
+                setSlashHint("Add your task prompt after the command before sending.");
+                return;
+              }
               if (prompt.trim() && !isSending) onSubmit();
             }
           }}
-          placeholder="Ask A.R.I.A. anything, or instruct an edit..."
-          className="w-full bg-transparent text-[13px] text-zinc-100 placeholder-zinc-600 focus:outline-none resize-none leading-relaxed max-h-36"
+          placeholder="Ask A.R.I.A. anything, or type / for commands..."
+          className="w-full bg-transparent text-[13px] text-zinc-50 placeholder:text-zinc-500/75 placeholder:italic focus:outline-none resize-none leading-relaxed max-h-36"
         />
 
         <div className="flex items-center justify-between gap-2 pt-1.5 mt-1 border-t border-zinc-800/50">
@@ -106,11 +147,11 @@ export function PromptComposer({
             <select
               value={mode}
               onChange={(e) => onModeChange(e.target.value as ExecutionMode)}
-              title="Execution strategy"
+              title={activeModeTip}
               className="bg-zinc-900/90 border border-zinc-800 rounded-md px-2 py-1 text-[11px] font-mono text-zinc-300 hover:text-white focus:outline-none cursor-pointer"
             >
               {MODE_LABELS.map((m) => (
-                <option key={m.value} value={m.value}>
+                <option key={m.value} value={m.value} title={m.tip}>
                   {m.label}
                 </option>
               ))}

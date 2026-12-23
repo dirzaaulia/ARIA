@@ -41,6 +41,7 @@ def rank_registry_models(
     privacy: WorkPrivacyConfig | None = None,
     policy: RoutingPolicy = RoutingPolicy.HYBRID_ADAPTIVE,
     rr_cursor: int = 0,
+    preferred_id: str | None = None,
 ) -> list[RegisteredModel]:
     cat = role_to_category(role).value
     eligible: list[RegisteredModel] = []
@@ -55,6 +56,17 @@ def rank_registry_models(
         if privacy and not is_gateway_allowed(privacy, m.gateway, m.model_id, is_stealth=is_stealth):
             continue
         eligible.append(m)
+
+    _coding_roles = (
+        AgentRole.IMPLEMENTER,
+        AgentRole.ANDROID_SPECIALIST,
+        AgentRole.TEST_ENGINEER,
+        AgentRole.DEBUGGER,
+    )
+    if require_tools and role in _coding_roles:
+        strong = [m for m in eligible if m.benchmark_score >= 65.0]
+        if strong:
+            eligible = strong
 
     _gw_boost = {
         "gemini": 30, "groq": 25, "openrouter": 15, "nvidia": 12, "cloudflare": 8, "ollama": 6,
@@ -80,7 +92,11 @@ def rank_registry_models(
         return (primary, gw_score, m.health_score, m.priority)
 
     eligible.sort(key=_score, reverse=True)
-    if not eligible or policy == RoutingPolicy.SMART_RANK:
+    if preferred_id:
+        eligible.sort(key=lambda m: 0 if m.id == preferred_id or m.model_id == preferred_id else 1)
+    if not eligible or policy == RoutingPolicy.SMART_RANK or role in (
+        AgentRole.PLANNER, AgentRole.CODE_REVIEWER, AgentRole.SECURITY_REVIEWER
+    ):
         return eligible
     if policy == RoutingPolicy.LOWEST_LATENCY:
         eligible.sort(key=lambda m: (m.avg_latency_ms <= 0.0, m.avg_latency_ms, -_score(m)[0]))
@@ -204,22 +220,12 @@ def build_tool_candidates(
             seen.add(ckey)
             if gw_id == "gemini":
                 out.append(
-                    (
-                        ckey,
-                        m.id,
-                        lambda mdl=m.model_id: call_gemini(messages, tools, mdl, on_delta=on_delta),
-                    )
+                    (ckey, m.id, lambda mdl=m.model_id: call_gemini(messages, tools, mdl, on_delta=on_delta))
                 )
             else:
-                out.append(
-                    (
-                        ckey,
-                        m.id,
-                        lambda u=chat_url, k=key, mdl=m.model_id, g=gw_id: call_compat(
-                            u, k, mdl, messages, tools, g, on_delta=on_delta
-                        ),
-                    )
-                )
+                out.append((ckey, m.id, lambda u=chat_url, k=key, mdl=m.model_id, g=gw_id: call_compat(
+                    u, k, mdl, messages, tools, g, on_delta=on_delta
+                )))
     for ckey, gw_id, pid, chat_url, mdl in static_gateway_entries(settings, has_private, privacy=privacy):
         if f"{gw_id}:{mdl}" in seen or ckey in seen:
             continue
@@ -227,13 +233,7 @@ def build_tool_candidates(
         if gw_id == "gemini":
             out.append((ckey, None, lambda m_id=mdl: call_gemini(messages, tools, m_id, on_delta=on_delta)))
         else:
-            out.append(
-                (
-                    ckey,
-                    None,
-                    lambda u=chat_url, k=key, m_id=mdl, g=pid: call_compat(
-                        u, k, m_id, messages, tools, g, on_delta=on_delta
-                    ),
-                )
-            )
+            out.append((ckey, None, lambda u=chat_url, k=key, m_id=mdl, g=pid: call_compat(
+                u, k, m_id, messages, tools, g, on_delta=on_delta
+            )))
     return out

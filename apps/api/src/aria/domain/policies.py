@@ -174,9 +174,11 @@ class SafetyPolicyEngine:
 
     @staticmethod
     def classify_execution_mode(objective: str, requested: ExecutionMode) -> ExecutionMode:
+        lowered = objective.strip().lower()
+        if lowered.startswith(("/plan", "/grill-me")) and requested == ExecutionMode.AUTO:
+            return ExecutionMode.DIRECT
         if requested != ExecutionMode.AUTO:
             return requested
-        lowered = objective.lower()
         mission_keywords = ("refactor", "migrate", "architect", "end-to-end", "multi-screen", "build feature")
         team_keywords = (
             "fix",

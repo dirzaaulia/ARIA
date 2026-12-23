@@ -11,6 +11,8 @@ class MissionGraphState(TypedDict):
     mode: str
     engine: NotRequired[str]
     engine_used: NotRequired[str]
+    model_used: NotRequired[str]
+    duration_ms: NotRequired[int]
     conversation_history: str
     plan_steps: list[str]
     context_text: str

@@ -40,7 +40,7 @@ def _strip_fences(raw: str) -> str:
 
 
 def score_coding(raw: str) -> float:
-    """Grade Python merge_intervals implementation (0-100)."""
+    """Grade Python merge_intervals implementation with real unit-test execution (0-100)."""
     had_fence = "```" in raw
     code = _strip_fences(raw)
     if not code:
@@ -48,18 +48,32 @@ def score_coding(raw: str) -> float:
     score = 0.0
     try:
         tree = ast.parse(code)
-        score += 25.0
+        score += 20.0
     except SyntaxError:
-        tree = None
-    fn_names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)] if tree else []
-    if "merge_intervals" in fn_names or "def merge_intervals" in code:
-        score += 15.0
-    if "if not intervals" in code or "len(intervals)" in code:
-        score += 20.0
-    if ".sort" in code or "sorted(" in code:
-        score += 20.0
-    if "max(" in code and ("[-1]" in code or "merged" in code or "res" in code):
-        score += 15.0
+        return 0.0
+    if any(isinstance(n, (ast.Import, ast.ImportFrom)) for n in ast.walk(tree)):
+        return 10.0
+    ns: dict[str, object] = {}
+    safe_builtins = {
+        "sorted": sorted, "len": len, "max": max, "min": min,
+        "list": list, "range": range, "int": int, "str": str, "bool": bool,
+    }
+    try:
+        exec(compile(tree, "<bench>", "exec"), {"__builtins__": safe_builtins}, ns)  # noqa: S102
+        fn = ns.get("merge_intervals")
+        if callable(fn):
+            score += 15.0
+            cases = [
+                ([], []),
+                ([[1, 3], [2, 6], [8, 10]], [[1, 6], [8, 10]]),
+                ([[1, 4], [4, 5]], [[1, 5]]),
+                ([[6, 8], [1, 3], [2, 4]], [[1, 4], [6, 8]]),
+            ]
+            for inp, expected in cases:
+                if fn([list(p) for p in inp]) == expected:
+                    score += 15.0
+    except Exception:
+        return round(min(100.0, score + (5.0 if not had_fence else 0.0)), 1)
     if not had_fence:
         score += 5.0
     return round(min(100.0, score), 1)

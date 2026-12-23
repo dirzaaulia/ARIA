@@ -100,15 +100,20 @@ class BridgeACPClient:
             await self.flush_buffers(session_id)
             self._open_calls.add(update.tool_call_id)
             meta = self._merge_tool_meta(update.tool_call_id, update)
+            cmd, fpath = _extract_command_and_path(meta)
+            detail = (cmd or fpath or "")[:110]
+            payload: dict[str, Any] = {
+                "tool": meta.get("title") or meta.get("kind") or "tool",
+                "call_id": update.tool_call_id,
+            }
+            if detail:
+                payload["detail"] = detail
             await self._on_event(
                 DomainEvent(
                     mission_id=self._mission_id,
                     kind=EventKind.TOOL_INVOKED,
                     agent_role=self._role.value,
-                    payload={
-                        "tool": meta.get("title") or meta.get("kind") or "tool",
-                        "call_id": update.tool_call_id,
-                    },
+                    payload=payload,
                 )
             )
         elif isinstance(update, ToolCallProgress):

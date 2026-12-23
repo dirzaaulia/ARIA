@@ -1,6 +1,7 @@
 """Native $0 ReAct Tool-Calling Coding Agent implementing AgentGatewayPort."""
 
 import asyncio
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -98,6 +99,8 @@ class NativeCodingAgent:
             LLMMessage(role="system", content=sys_msg),
             LLMMessage(role="user", content=prompt),
         ]
+        t0 = time.perf_counter()
+        last_model = ""
         total_in = 0
         total_out = 0
         last_text = ""
@@ -133,6 +136,8 @@ class NativeCodingAgent:
             await flush_delta_buffer(buf, mission_id, role, on_event)
             total_in += resp.tokens_in
             total_out += resp.tokens_out
+            if resp.model:
+                last_model = resp.model
             if resp.content:
                 last_text = resp.content
                 if not streamed_step:
@@ -156,6 +161,8 @@ class NativeCodingAgent:
                     success=True,
                     tokens_in=total_in,
                     tokens_out=total_out,
+                    model_used=last_model,
+                    duration_ms=int((time.perf_counter() - t0) * 1000),
                 )
 
             messages.append(LLMMessage(role="assistant", content=resp.content, tool_calls=resp.tool_calls))
@@ -181,6 +188,8 @@ class NativeCodingAgent:
             success=bool(last_text or shared_modified),
             tokens_in=total_in,
             tokens_out=total_out,
+            model_used=last_model,
+            duration_ms=int((time.perf_counter() - t0) * 1000),
         )
 
     async def run_task(

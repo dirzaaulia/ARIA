@@ -203,6 +203,11 @@ def format_provider_status(settings: Settings, breaker: Any) -> list[dict[str, A
         snap = breaker.snapshot(f"{pid}:{primary}" if primary else pid)
         is_stealth = spec.default_trust_tier == ModelTrustTier.UNTRUSTED_STEALTH
         allowed = is_gateway_allowed(privacy, spec.id, is_stealth=is_stealth)
+        block_reason = (
+            "stealth_off"
+            if (is_stealth and not privacy.allow_untrusted_stealth)
+            else ("work_mode" if not allowed else "")
+        )
         out.append(
             {
                 "id": pid,
@@ -215,6 +220,7 @@ def format_provider_status(settings: Settings, breaker: Any) -> list[dict[str, A
                 "failures": snap["failures"],
                 "last_error": snap["last_error"],
                 "privacy_blocked": not allowed,
+                "block_reason": block_reason,
             }
         )
     return out

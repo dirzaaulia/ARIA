@@ -1,13 +1,11 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Bot, FileDiff, ShieldAlert, ShieldCheck, Terminal } from "lucide-react";
+import { Bot, FileDiff, ShieldCheck, Terminal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { type ControlTab, useControlStore } from "@/entities/control-plane/store";
 import { AcpAccountSwitcher } from "@/features/agent-fleet/AcpAccountSwitcher";
 import { FleetPanel } from "@/features/agent-fleet/FleetPanel";
-import { ApprovalPanel } from "@/features/approval-center/ApprovalPanel";
-import { ContextObservabilityPanel } from "@/features/context-inspector/ContextObservabilityPanel";
 import { ConversationPanel } from "@/features/conversation-stream/ConversationPanel";
 import { DiffPanel } from "@/features/diff-center/DiffPanel";
 import { WorkspaceSidebar } from "@/features/workspace-sidebar/WorkspaceSidebar";
@@ -29,8 +27,6 @@ import { useAutoLocalDiagnosis } from "@/shared/ui/useAutoLocalDiagnosis";
 const TABS: Array<{ id: ControlTab; label: string; icon: typeof Terminal }> = [
   { id: "stream", label: "Conversation", icon: Terminal },
   { id: "diff", label: "Code & Diff", icon: FileDiff },
-  { id: "approvals", label: "Approvals", icon: ShieldAlert },
-  { id: "context", label: "Context & OTel", icon: Activity },
   { id: "fleet", label: "Agent Fleet ($0)", icon: Bot },
 ];
 
@@ -58,12 +54,6 @@ export default function ControlCenterPage() {
 
   const openWizard = useCallback(() => setDiagOpen(true), []);
   useAutoLocalDiagnosis({ onOpenWizard: openWizard, onConnected: handleHostChanged });
-
-  const { data: approvals = [] } = useQuery({
-    queryKey: ["approvals", hostEpoch],
-    queryFn: ariaApi.listApprovals,
-    refetchInterval: 4000,
-  });
 
   const { data: fleet } = useQuery({
     queryKey: ["fleet", hostEpoch],
@@ -184,11 +174,6 @@ export default function ControlCenterPage() {
               >
                 <Icon className={cn("w-3.5 h-3.5", active && "text-teal-300")} />
                 <span className="hidden md:inline">{t.label}</span>
-                {t.id === "approvals" && approvals.length > 0 && (
-                  <span className="px-1.5 rounded-full bg-amber-400 text-black text-[10px] font-bold">
-                    {approvals.length}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -223,8 +208,6 @@ export default function ControlCenterPage() {
         <section className="flex-1 overflow-hidden bg-[#050505]">
           {activeTab === "stream" && <ConversationPanel />}
           {activeTab === "diff" && <DiffPanel />}
-          {activeTab === "approvals" && <ApprovalPanel />}
-          {activeTab === "context" && <ContextObservabilityPanel />}
           {activeTab === "fleet" && <FleetPanel />}
         </section>
       </main>

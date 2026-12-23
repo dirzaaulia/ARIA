@@ -1,8 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Smartphone } from "lucide-react";
+import { Activity, Bot, Smartphone } from "lucide-react";
 import { useState } from "react";
+import { ContextObservabilityPanel } from "@/features/context-inspector/ContextObservabilityPanel";
 import { ariaApi } from "@/shared/api/client";
 import { cn } from "@/shared/lib/utils";
 import { AcpProfilePoolSection } from "./AcpProfilePoolSection";
@@ -133,6 +134,15 @@ export function FleetPanel() {
           )}
         </div>
       </section>
+
+      <details className="rounded-lg bg-zinc-950 border border-zinc-800">
+        <summary className="p-4 text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 cursor-pointer">
+          <Activity className="w-3.5 h-3.5 text-teal-400" /> Diagnostics: Context Manifest, Memory &amp; OTel Spans
+        </summary>
+        <div className="border-t border-zinc-800">
+          <ContextObservabilityPanel />
+        </div>
+      </details>
     </div>
   );
 }

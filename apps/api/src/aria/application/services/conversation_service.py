@@ -82,6 +82,8 @@ class ConversationService:
                 "status": mission.status.value,
                 "mode": mission.mode.value,
                 "engine_used": out.get("engine_used", ""),
+                "model_used": out.get("model_used", ""),
+                "duration_ms": out.get("duration_ms", 0),
                 "quality_passed": out.get("quality_passed", True),
                 "quality_summary": out.get("quality_summary", ""),
                 "files_modified": out.get("files_modified", []),

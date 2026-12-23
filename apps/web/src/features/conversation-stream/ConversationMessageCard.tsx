@@ -22,6 +22,11 @@ export function ConversationMessageCard({
   const qualitySummary =
     typeof m.metadata?.quality_summary === "string" ? m.metadata.quality_summary : "";
   const qualityFailed = m.metadata?.quality_passed === false;
+  const modelUsed = typeof m.metadata?.model_used === "string" ? m.metadata.model_used : "";
+  const durationMs = typeof m.metadata?.duration_ms === "number" ? m.metadata.duration_ms : 0;
+  const durationLabel =
+    durationMs >= 1000 ? `${(durationMs / 1000).toFixed(1)}s` : durationMs > 0 ? `${durationMs}ms` : "";
+  const formattedTime = new Date(m.created_at).toLocaleTimeString("en-GB", { hour12: false });
 
   return (
     <div
@@ -33,9 +38,14 @@ export function ConversationMessageCard({
       )}
     >
       <div className="flex items-center justify-between gap-2 mb-1.5">
-        <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400">
+        <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400 min-w-0">
           <span className="uppercase font-semibold text-zinc-400">{m.role}</span>
-          <span>{new Date(m.created_at).toLocaleTimeString()}</span>
+          <span>{formattedTime}</span>
+          {isAssistant && (modelUsed || durationLabel) && (
+            <span className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-teal-300/90 truncate">
+              {[modelUsed, durationLabel].filter(Boolean).join(" · ")}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           {isAssistant && (

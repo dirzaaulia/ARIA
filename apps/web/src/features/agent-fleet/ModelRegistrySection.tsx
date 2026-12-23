@@ -189,7 +189,9 @@ export function ModelRegistrySection({
             >
               <span className={p.configured ? "text-zinc-200" : "text-zinc-600"}>{p.name}</span>
               {p.privacy_blocked ? (
-                <span className="px-1 rounded bg-rose-950/80 text-rose-300 uppercase">BLOCKED (WORK MODE)</span>
+                <span className="px-1 rounded bg-rose-950/80 text-rose-300 uppercase">
+                  {p.block_reason === "stealth_off" ? "STEALTH OFF" : "WORK MODE"}
+                </span>
               ) : (
                 <span className={p.configured ? "text-teal-400" : "text-zinc-600"}>
                   {p.configured ? (p.circuit_state ?? "ready") : "off"}

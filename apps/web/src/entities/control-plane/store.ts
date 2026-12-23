@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { MissionEvent } from "@/shared/api/types";
 
-export type ControlTab = "stream" | "diff" | "approvals" | "context" | "fleet";
+export type ControlTab = "stream" | "diff" | "fleet";
 export type CodeViewMode = "editor" | "diff";
 export type WsStatus = "connecting" | "connected" | "reconnecting";
 

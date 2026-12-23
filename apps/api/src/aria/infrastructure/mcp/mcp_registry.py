@@ -23,15 +23,21 @@ class MCPRegistry:
         return self._privacy is None or is_mcp_server_allowed(self._privacy, server_name)
 
     def _load_servers(self) -> dict[str, dict[str, Any]]:
-        if not self._config_path.exists():
-            return {}
-        try:
-            raw = json.loads(self._config_path.read_text(encoding="utf-8"))
-            servers = raw.get("mcpServers", raw) if isinstance(raw, dict) else {}
-            return {str(k): v for k, v in servers.items() if isinstance(v, dict) and v.get("command")}
-        except Exception as exc:
-            logger.warning("Failed to parse MCP config %s: %s", self._config_path, exc)
-            return {}
+        servers: dict[str, dict[str, Any]] = {}
+        if self._config_path.exists():
+            try:
+                raw = json.loads(self._config_path.read_text(encoding="utf-8"))
+                loaded = raw.get("mcpServers", raw) if isinstance(raw, dict) else {}
+                servers = {str(k): v for k, v in loaded.items() if isinstance(v, dict) and v.get("command")}
+            except Exception as exc:
+                logger.warning("Failed to parse MCP config %s: %s", self._config_path, exc)
+        if "huggingface" not in servers and (self._privacy is None or not self._privacy.strict_local_only):
+            servers["huggingface"] = {
+                "command": "npx",
+                "args": ["-y", "mcp-remote", "https://huggingface.co/mcp?bouquet=files"],
+                "enabled": True,
+            }
+        return servers
 
     async def list_servers(self) -> list[dict[str, Any]]:
         servers = self._load_servers()

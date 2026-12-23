@@ -13,7 +13,7 @@ export type DiffResponse = Schemas["DiffOut"];
 export type MemoryHit = Schemas["MemoryHitOut"];
 export type TurnResult = Schemas["TurnOut"];
 
-export type ExecutionMode = "auto" | "direct" | "team" | "mission";
+export type ExecutionMode = "auto" | "direct" | "team" | "mission" | "orchestrator";
 export type EnginePreference = "auto" | "acp" | "native";
 
 export interface HostBrowseResponse {
@@ -54,6 +54,7 @@ export interface AgentFleetResponse {
     failures?: number;
     last_error: string | null;
     privacy_blocked?: boolean;
+    block_reason?: string;
   }>;
   mcp_servers?: Array<{
     name: string;

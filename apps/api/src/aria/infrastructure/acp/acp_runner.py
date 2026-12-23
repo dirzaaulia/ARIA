@@ -44,7 +44,7 @@ def resolve_agy_binary(configured: str = "") -> Path | None:
     return None
 
 
-async def _drive_prompt(
+async def drive_prompt(
     *,
     conn: Any,
     acp_session_id: str,
@@ -110,7 +110,7 @@ async def run_acp_stdio_attempt(
             async with entry.lock:
                 entry.proxy.active = handler
                 try:
-                    res = await _drive_prompt(
+                    res = await drive_prompt(
                         conn=entry.conn,
                         acp_session_id=entry.acp_session_id,
                         prompt=prompt,
@@ -154,7 +154,7 @@ async def run_acp_stdio_attempt(
                 if proc.returncode is None:
                     proc.terminate()
 
-            return await _drive_prompt(
+            return await drive_prompt(
                 conn=conn,
                 acp_session_id=sess.session_id,
                 prompt=prompt,

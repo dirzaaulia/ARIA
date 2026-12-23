@@ -18,6 +18,7 @@ from aria.application.services.scheduler_service import SchedulerService
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.work_privacy import is_local_database_url
 from aria.infrastructure.acp.antigravity_adapter import AntigravityACPAdapter
+from aria.infrastructure.acp.opencode_adapter import OpenCodeACPAdapter
 from aria.infrastructure.agent.native_coding_agent import NativeCodingAgent
 from aria.infrastructure.android.android_toolkit import AndroidAndStackVerifier
 from aria.infrastructure.config.settings import Settings, get_settings
@@ -103,6 +104,7 @@ class AppContainer:
         self.acp_gateway = AntigravityACPAdapter(
             self.settings, mcp_registry=self.mcp_registry, profile_repo=self.acp_profile_repo
         )
+        self.opencode_gateway = OpenCodeACPAdapter(self.settings)
         self.llm_router = ZeroCostLLMRouter(self.settings, registry=self.model_registry_repo)
         self.native_agent = NativeCodingAgent(self.settings, self.llm_router, mcp_registry=self.mcp_registry)
         self.model_discovery = ModelDiscoveryEngine(self.settings, registry=self.model_registry_repo)
@@ -152,6 +154,7 @@ class AppContainer:
             memory=self.memory_repo,
             permission_waiter=_wait_perm,
             native_agent=self.native_agent,
+            opencode_agent=self.opencode_gateway,
         )
         self.mission_service = MissionService(
             repo=self.mission_repo,

@@ -47,7 +47,9 @@ def _is_free_entry(gateway_id: str, item: dict[str, Any]) -> bool:
     if any(x in mid for x in _NON_LLM_MARKERS):
         return False
     if gateway_id == "gemini":
-        return "generateContent" in item.get("supportedGenerationMethods", [])
+        if "generateContent" not in item.get("supportedGenerationMethods", []):
+            return False
+        return any(v in mid for v in ("gemini-3", "gemini-4", "-latest", "gemma-4"))
     if gateway_id == "groq":
         return True
     if gateway_id == "openrouter":

@@ -6,7 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git ripgrep curl ca-certificates \
+    git ripgrep curl ca-certificates nodejs npm \
+    && npm install -g opencode-ai pyright typescript-language-server typescript \
+    && npm cache clean --force \
     && rm -rf /var/lib/apt/lists/* \
     && git config --system safe.directory '*'
 

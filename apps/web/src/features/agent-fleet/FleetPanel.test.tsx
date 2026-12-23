@@ -58,6 +58,6 @@ describe("FleetPanel Work Privacy Mode", () => {
     );
 
     expect(await screen.findByText(/Work Privacy Mode active/i)).toBeTruthy();
-    expect(screen.getByText("BLOCKED (WORK MODE)")).toBeTruthy();
+    expect(screen.getByText("WORK MODE")).toBeTruthy();
   });
 });

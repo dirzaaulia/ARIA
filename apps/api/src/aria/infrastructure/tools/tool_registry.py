@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aria.domain.agent_tools import ToolCall, ToolResult, ToolSpec
+from aria.domain.dlp import redact_secrets
 from aria.domain.entities import AgentRole, ApprovalRequest
 from aria.domain.events import DomainEvent, EventKind
 from aria.domain.ports import ApprovalCallback, MCPPort
@@ -76,6 +77,16 @@ _ASK_USER_SPEC = ToolSpec(
 )
 
 
+def _summarize_tool_args(args: dict[str, object]) -> str:
+    for k in ("path", "command", "pattern", "query", "url", "symbol", "tool_name", "server_name", "action"):
+        val = args.get(k)
+        if isinstance(val, str) and val.strip():
+            return redact_secrets(val.strip().splitlines()[0])[:110]
+    if isinstance(paths := args.get("paths"), list) and paths:
+        return redact_secrets(", ".join(str(p) for p in paths[:3]))[:110]
+    return ""
+
+
 class ToolBelt:
     """Role-scoped, worktree-jailed execution belt for NativeCodingAgent."""
 
@@ -120,12 +131,16 @@ class ToolBelt:
 
     async def execute(self, call: ToolCall) -> ToolResult:
         cid = call.id or f"tc-{uuid.uuid4().hex[:8]}"
+        detail = _summarize_tool_args(call.arguments)
+        payload: dict[str, object] = {"tool": call.name, "call_id": cid}
+        if detail:
+            payload["detail"] = detail
         await self._on_event(
             DomainEvent(
                 mission_id=self._mission_id,
                 kind=EventKind.TOOL_INVOKED,
                 agent_role=self._role.value,
-                payload={"tool": call.name, "call_id": cid},
+                payload=payload,
             )
         )
         is_err = False
@@ -193,12 +208,17 @@ class ToolBelt:
             is_err = True
             out = f"Error ({type(exc).__name__}): {exc}"
 
+        preview = redact_secrets(out.strip().replace("\n", " "))[:140]
         await self._on_event(
             DomainEvent(
                 mission_id=self._mission_id,
                 kind=EventKind.TOOL_OBSERVED,
                 agent_role=self._role.value,
-                payload={"call_id": cid, "status": "failed" if is_err else "completed"},
+                payload={
+                    "call_id": cid,
+                    "status": "failed" if is_err else "completed",
+                    "output_preview": preview,
+                },
             )
         )
         for line in out.splitlines():
