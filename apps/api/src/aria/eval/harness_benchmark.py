@@ -58,8 +58,20 @@ def setup_isolated_repo(root: Path, task: HarnessTask) -> Path:
 def grade_repo_with_hidden_tests(repo: Path, task: HarnessTask) -> tuple[bool, str]:
     test_path = repo / task.hidden_test_file
     test_path.write_text(task.hidden_test_code, encoding="utf-8")
+    mod_name = task.hidden_test_file.removesuffix(".py")
+    runner = (
+        f"import importlib, inspect, pathlib, sys, tempfile; "
+        f"sys.path.insert(0, '.'); m = importlib.import_module('{mod_name}'); "
+        "fns = [v for k, v in vars(m).items() if k.startswith('test_') and callable(v)]; "
+        "assert fns; "
+        "\nfor fn in fns:\n"
+        "    if 'tmp_path' in inspect.signature(fn).parameters:\n"
+        "        with tempfile.TemporaryDirectory() as d: fn(pathlib.Path(d))\n"
+        "    else:\n"
+        "        fn()\n"
+    )
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", task.hidden_test_file],
+        [sys.executable, "-c", runner],
         cwd=repo,
         capture_output=True,
         text=True,
