@@ -32,8 +32,13 @@ def classify_failure(exc: Exception | None, *, empty_response: bool = False) -> 
             return FailureAction("auth_error", 3600.0, False, ModelLifecycle.DISABLED)
         if code == 404:
             return FailureAction("not_found", 3600.0, False, ModelLifecycle.DISABLED)
-        if code == 400 and any(k in exc.response.text.lower() for k in ("context", "length", "token")):
-            return FailureAction("context_overflow", 0.0, False, None)
+        if code == 400:
+            try:
+                body = exc.response.text.lower()
+            except httpx.ResponseNotRead:
+                body = ""
+            if any(k in body for k in ("context", "length", "token")):
+                return FailureAction("context_overflow", 0.0, False, None)
 
     if isinstance(exc, httpx.TimeoutException):
         return FailureAction("timeout", 45.0, True, ModelLifecycle.DEGRADED)

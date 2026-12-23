@@ -15,8 +15,7 @@ from aria.domain.events import DomainEvent, EventKind
 from aria.eval.harness_tasks import HarnessTask
 from aria.eval.harness_tasks_extra import INDUSTRY_HARNESS_TASKS
 from aria.infrastructure.agent.native_coding_agent import NativeCodingAgent
-from aria.infrastructure.config.settings import get_settings
-from aria.infrastructure.llm.zero_cost_router import ZeroCostLLMRouter
+from aria.presentation.container import AppContainer
 
 
 @dataclass(frozen=True)
@@ -104,8 +103,10 @@ def compute_harness_scorecard(outcomes: list[TaskRunOutcome]) -> dict[str, Any]:
 
 
 async def run_live_harness(limit: int = 12) -> dict[str, Any]:
-    settings = get_settings()
-    router = ZeroCostLLMRouter(settings)
+    container = AppContainer()
+    await container.db.startup()
+    settings = container.settings
+    router = container.llm_router
     outcomes: list[TaskRunOutcome] = []
 
     async def _allow(_req: ApprovalRequest) -> bool:
@@ -123,7 +124,7 @@ async def run_live_harness(limit: int = 12) -> dict[str, Any]:
                     steps += 1
 
             agent = NativeCodingAgent(
-                settings.model_copy(update={"native_agent_max_steps": task.max_steps}),
+                settings.model_copy(update={"native_agent_max_steps": max(14, task.max_steps)}),
                 router,
             )
             t0 = time.monotonic()

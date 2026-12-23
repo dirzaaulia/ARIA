@@ -111,3 +111,13 @@ async def test_qualification_preserves_prior_benchmark_on_429(monkeypatch: pytes
     assert updated is not None
     assert updated.benchmark_score == 88.5
     assert updated.health_score == 75.0
+
+
+def test_classify_failure_handles_unread_streaming_400() -> None:
+    from aria.infrastructure.llm.failure_policy import classify_failure
+
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    resp = httpx.Response(400, request=req, stream=httpx.ByteStream(b'{"error":"bad"}'))
+    exc = httpx.HTTPStatusError("400", request=req, response=resp)
+    action = classify_failure(exc)
+    assert action.category == "unknown"

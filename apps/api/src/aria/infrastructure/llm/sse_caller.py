@@ -68,6 +68,8 @@ async def stream_openai_compat_tools(
         httpx.AsyncClient(timeout=timeout_s) as client,
         client.stream("POST", url, headers=headers, json=payload) as resp,
     ):
+        if resp.status_code >= 400:
+            await resp.aread()
         resp.raise_for_status()
         async for line in resp.aiter_lines():
             event = _extract_sse_json(line)
@@ -163,6 +165,8 @@ async def stream_gemini_tools(
         httpx.AsyncClient(timeout=timeout_s) as client,
         client.stream("POST", url, headers=headers, json=payload) as resp,
     ):
+        if resp.status_code >= 400:
+            await resp.aread()
         resp.raise_for_status()
         async for line in resp.aiter_lines():
             event = _extract_sse_json(line)
