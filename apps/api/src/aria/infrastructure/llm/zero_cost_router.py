@@ -10,7 +10,7 @@ from typing import Any
 from aria.domain.agent_tools import LLMMessage, LLMToolResponse, ToolSpec
 from aria.domain.dlp import redact_secrets
 from aria.domain.entities import AgentRole
-from aria.domain.model_registry import TrustIsolationPolicy
+from aria.domain.model_registry import RoutingPolicy, TrustIsolationPolicy
 from aria.domain.ports import ModelRegistryPort
 from aria.infrastructure.config.settings import Settings
 from aria.infrastructure.llm.circuit_breaker import ProviderCircuitBreaker, retry_transient
@@ -49,6 +49,18 @@ class ZeroCostLLMRouter:
         self._settings = settings
         self._breaker = breaker or ProviderCircuitBreaker(failure_threshold=3, cooldown_s=60.0)
         self._registry = registry
+        try:
+            self._policy = RoutingPolicy(settings.routing_policy)
+        except ValueError:
+            self._policy = RoutingPolicy.HYBRID_ADAPTIVE
+        self._rr_cursor = 0
+
+    def get_routing_policy(self) -> RoutingPolicy:
+        return self._policy
+
+    def set_routing_policy(self, policy: RoutingPolicy) -> RoutingPolicy:
+        self._policy = policy
+        return self._policy
 
     def provider_status(self) -> list[dict[str, Any]]:
         return format_provider_status(self._settings, self._breaker)
@@ -93,7 +105,17 @@ class ZeroCostLLMRouter:
         has_private = TrustIsolationPolicy.contains_private_context(system, prompt)
         privacy = self._settings.build_work_privacy_config()
         raw = await self._registry.list_models() if self._registry is not None else []
-        ranked = rank_registry_models(raw, role, has_private, datetime.now(UTC), privacy=privacy)
+        cursor = self._rr_cursor
+        self._rr_cursor += 1
+        ranked = rank_registry_models(
+            raw,
+            role,
+            has_private,
+            datetime.now(UTC),
+            privacy=privacy,
+            policy=self._policy,
+            rr_cursor=cursor,
+        )
         candidates = build_text_candidates(
             models=ranked,
             settings=self._settings,
@@ -119,8 +141,17 @@ class ZeroCostLLMRouter:
         has_private = TrustIsolationPolicy.contains_private_context("", joined)
         privacy = self._settings.build_work_privacy_config()
         raw = await self._registry.list_models() if self._registry is not None else []
+        cursor = self._rr_cursor
+        self._rr_cursor += 1
         ranked = rank_registry_models(
-            raw, role, has_private, datetime.now(UTC), require_tools=True, privacy=privacy
+            raw,
+            role,
+            has_private,
+            datetime.now(UTC),
+            require_tools=True,
+            privacy=privacy,
+            policy=self._policy,
+            rr_cursor=cursor,
         )
         candidates = build_tool_candidates(
             models=ranked,

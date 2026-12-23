@@ -10,6 +10,7 @@ from aria.domain.model_registry import (
     ModelLifecycle,
     ModelTrustTier,
     RegisteredModel,
+    RoutingPolicy,
     TrustIsolationPolicy,
     role_to_category,
 )
@@ -38,6 +39,8 @@ def rank_registry_models(
     *,
     require_tools: bool = False,
     privacy: WorkPrivacyConfig | None = None,
+    policy: RoutingPolicy = RoutingPolicy.HYBRID_ADAPTIVE,
+    rr_cursor: int = 0,
 ) -> list[RegisteredModel]:
     cat = role_to_category(role).value
     eligible: list[RegisteredModel] = []
@@ -54,25 +57,11 @@ def rank_registry_models(
         eligible.append(m)
 
     _gw_boost = {
-        "gemini": 30,
-        "groq": 25,
-        "openrouter": 15,
-        "nvidia": 12,
-        "cloudflare": 8,
-        "ollama": 6,
+        "gemini": 30, "groq": 25, "openrouter": 15, "nvidia": 12, "cloudflare": 8, "ollama": 6,
     }
     _smart_markers = (
-        "gemini-4",
-        "gemini-3.8",
-        "gemini-3-flash",
-        "gemini-3.5-flash",
-        "gemini-3",
-        "gpt-oss-120b",
-        "qwen3.8",
-        "nemotron-3-ultra",
-        "nemotron-3.5",
-        "deepseek",
-        "hermes-4-70b",
+        "gemini-4", "gemini-3.8", "gemini-3-flash", "gemini-3.5-flash", "gemini-3",
+        "gpt-oss-120b", "qwen3.8", "nemotron-3-ultra", "nemotron-3.5", "deepseek", "hermes-4-70b",
     )
 
     def _score(m: RegisteredModel) -> tuple[float, int, float, int]:
@@ -84,12 +73,27 @@ def rank_registry_models(
         gw_score = _gw_boost.get(m.gateway, 0)
         if m.trust_tier == ModelTrustTier.UNTRUSTED_STEALTH:
             gw_score -= 20
+        if "hf_top" in m.capabilities:
+            gw_score += 8
         if any(tag in m.model_id.lower() for tag in _smart_markers):
             gw_score += 10
         return (primary, gw_score, m.health_score, m.priority)
 
     eligible.sort(key=_score, reverse=True)
-    return eligible
+    if not eligible or policy == RoutingPolicy.SMART_RANK:
+        return eligible
+    if policy == RoutingPolicy.LOWEST_LATENCY:
+        eligible.sort(key=lambda m: (m.avg_latency_ms <= 0.0, m.avg_latency_ms, -_score(m)[0]))
+        return eligible
+    if policy == RoutingPolicy.ROUND_ROBIN:
+        shift = rr_cursor % len(eligible)
+        return eligible[shift:] + eligible[:shift]
+    # HYBRID_ADAPTIVE: rotate top-tier band (within 15 pts of top score) across gateways
+    top_score = _score(eligible[0])[0]
+    top_band = [m for m in eligible if _score(m)[0] >= top_score - 15.0]
+    tail = [m for m in eligible if _score(m)[0] < top_score - 15.0]
+    shift = rr_cursor % len(top_band)
+    return top_band[shift:] + top_band[:shift] + tail
 
 
 def static_gateway_entries(

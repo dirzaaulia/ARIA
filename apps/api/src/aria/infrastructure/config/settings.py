@@ -42,8 +42,9 @@ class Settings(BaseSettings):
     acp_rate_limit_cooldown_s: int = 900
     acp_quota_cooldown_s: int = 3600
     auto_qualify_enabled: bool = True
-    auto_qualify_interval_s: int = 21600
-    auto_qualify_batch_size: int = 4
+    auto_qualify_interval_s: int = 900
+    auto_qualify_batch_size: int = 12
+    routing_policy: str = "hybrid_adaptive"
     native_agent_max_steps: int = 18
 
     # Corporate Work Privacy Mode & local/whitelisted endpoints

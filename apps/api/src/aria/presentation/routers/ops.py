@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 
-from aria.domain.model_registry import ModelLifecycle, RegisteredModel
+from aria.domain.model_registry import ModelLifecycle, RegisteredModel, RoutingPolicy
 from aria.presentation.auth import verify_ws_token, ws_ticket_store
 from aria.presentation.container import AppContainer
 from aria.presentation.schemas import ApprovalDecisionRequest, QualifyModelRequest, ToggleModelRequest
@@ -64,9 +64,15 @@ async def get_agent_fleet(request: Request) -> dict[str, Any]:
     )
     mcp_servers = await c.mcp_registry.list_servers()
     privacy = c.settings.build_work_privacy_config()
+    policy_val = (
+        c.llm_router.get_routing_policy().value
+        if hasattr(c.llm_router, "get_routing_policy")
+        else c.settings.routing_policy
+    )
     return {
         "acp_agents": agents,
         "llm_providers": c.llm_router.provider_status(),
+        "routing_policy": policy_val,
         "mcp_servers": mcp_servers,
         "toolchains": {"android_cli": android_info, "android_studio": studio_info},
         "privacy": {
@@ -146,6 +152,23 @@ async def list_model_registry(
 async def trigger_model_discovery(request: Request) -> dict[str, Any]:
     c = _container(request)
     return await c.model_discovery.discover_all()
+
+
+@router.post("/agents/fleet/qualify-batch")
+async def qualify_model_batch(request: Request) -> dict[str, Any]:
+    c = _container(request)
+    return await c.model_maintenance.run_once()
+
+
+@router.post("/agents/fleet/routing-policy")
+async def set_routing_policy(body: dict[str, str], request: Request) -> dict[str, str]:
+    c = _container(request)
+    raw = str(body.get("policy", "")).strip().lower()
+    try:
+        policy = RoutingPolicy(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid routing policy: {raw}") from exc
+    return {"routing_policy": c.llm_router.set_routing_policy(policy).value}
 
 
 @router.post("/agents/fleet/qualify")

@@ -264,3 +264,54 @@ async def test_router_isolates_untrusted_stealth_when_private_context_present(
     res_pub = await router.complete("Synthetic test", "Write is_even", AgentRole.IMPLEMENTER)
     assert res_pub["provider"] == "llm7"
     assert seen_providers == ["groq", "llm7"]
+
+
+@pytest.mark.asyncio
+async def test_router_round_robin_and_lowest_latency_policies(monkeypatch: pytest.MonkeyPatch) -> None:
+    from aria.domain.model_registry import RoutingPolicy
+
+    m_fast = RegisteredModel(
+        id="groq:qwen/qwen3.8-27b",
+        provider="Groq",
+        gateway="groq",
+        model_id="qwen/qwen3.8-27b",
+        display_name="Qwen 3.8",
+        trust_tier=ModelTrustTier.TRUSTED,
+        status=ModelLifecycle.ACTIVE,
+        benchmark_score=85.0,
+        avg_latency_ms=250.0,
+    )
+    m_smart = RegisteredModel(
+        id="openrouter:nvidia/nemotron-3-ultra-550b-a55b:free",
+        provider="OpenRouter",
+        gateway="openrouter",
+        model_id="nvidia/nemotron-3-ultra-550b-a55b:free",
+        display_name="Nemotron 3 Ultra",
+        trust_tier=ModelTrustTier.TRUSTED,
+        status=ModelLifecycle.ACTIVE,
+        benchmark_score=96.0,
+        avg_latency_ms=2800.0,
+    )
+    repo = FakeRegistryRepo([m_fast, m_smart])
+    router = ZeroCostLLMRouter(
+        Settings(gemini_api_key="", groq_api_key="gsk-ok", openrouter_api_key="or-ok"),
+        registry=repo,
+    )
+    seen: list[str] = []
+
+    async def fake_compat(
+        url: str, key: str, model: str, system: str, prompt: str, pid: str
+    ) -> dict[str, Any]:
+        seen.append(pid)
+        return {"provider": pid, "model": model, "content": "ok", "tokens_in": 1, "tokens_out": 1}
+
+    monkeypatch.setattr(router, "_call_openai_compat", fake_compat)
+    router.set_routing_policy(RoutingPolicy.ROUND_ROBIN)
+    await router.complete("Public", "Ping 1", AgentRole.IMPLEMENTER)
+    await router.complete("Public", "Ping 2", AgentRole.IMPLEMENTER)
+    assert len(set(seen)) == 2
+
+    seen.clear()
+    router.set_routing_policy(RoutingPolicy.LOWEST_LATENCY)
+    await router.complete("Public", "Ping 3", AgentRole.IMPLEMENTER)
+    assert seen == ["groq"]

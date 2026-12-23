@@ -92,14 +92,16 @@ describe("ModelRegistrySection", () => {
     expect(screen.getByText("UNTRUSTED_STEALTH")).toBeTruthy();
     expect(screen.getByText(/bench N\/A/)).toBeTruthy();
     expect(screen.getByText(/bench 95%/)).toBeTruthy();
+    expect(screen.getByLabelText("Routing Policy")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Qualify Batch/i })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Hunt & Discover Models/i }));
     await waitFor(() => {
       expect(discoverSpy).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/Discovered 12 models across 2 gateways/i)).toBeTruthy();
+      expect(screen.getByText(/Discovered 12 LLM models across 2 gateways/i)).toBeTruthy();
     });
 
-    const qualifyButtons = screen.getAllByRole("button", { name: /Qualify/i });
+    const qualifyButtons = screen.getAllByRole("button", { name: /^Qualify$/i });
     expect(qualifyButtons).toHaveLength(2);
     fireEvent.click(qualifyButtons[1]!);
     await waitFor(() => {

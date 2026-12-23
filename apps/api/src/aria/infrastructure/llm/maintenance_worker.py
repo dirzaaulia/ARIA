@@ -16,10 +16,11 @@ from aria.infrastructure.llm.qualification import ModelQualificationService
 logger = logging.getLogger("aria.llm_maintenance")
 
 
-def _candidate_sort_key(m: RegisteredModel) -> tuple[int, int, str]:
+def _candidate_sort_key(m: RegisteredModel) -> tuple[int, int, int, str]:
     spec = GATEWAY_BY_ID.get(m.gateway)
-    tier_rank = 0 if (spec is not None and spec.tier == "A") else 1
-    return (tier_rank, -m.priority, m.id)
+    tier_rank = 0 if (spec is not None and spec.tier in {"A", "C"}) else 1
+    hf_rank = 0 if "hf_top" in m.capabilities else 1
+    return (tier_rank, hf_rank, -m.priority, m.id)
 
 
 class ModelMaintenanceWorker:

@@ -32,12 +32,24 @@ def _infer_capabilities(model_id: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(caps))
 
 
+_NON_LLM_MARKERS = (
+    "whisper", "guard", "orpheus", "-tts", "-image", "lyria-",
+    "nano-banana", "transcribe", "robotics", "deep-research", "embed",
+)
+_HF_TOP_FAMILIES = (
+    "nemotron-3", "qwen3.8", "qwen4", "gpt-oss-120b",
+    "intellect-4", "glm-5.3", "deepseek-v4.1", "gemma-4",
+)
+
+
 def _is_free_entry(gateway_id: str, item: dict[str, Any]) -> bool:
     mid = str(item.get("id", item.get("name", ""))).lower()
+    if any(x in mid for x in _NON_LLM_MARKERS):
+        return False
     if gateway_id == "gemini":
         return "generateContent" in item.get("supportedGenerationMethods", [])
     if gateway_id == "groq":
-        return not any(x in mid for x in ("whisper", "guard", "orpheus"))
+        return True
     if gateway_id == "openrouter":
         pricing = item.get("pricing") or {}
         return (
@@ -163,6 +175,10 @@ class ModelDiscoveryEngine:
         return catalog
 
     async def discover_all(self) -> dict[str, Any]:
+        from dataclasses import replace
+
+        from aria.infrastructure.llm.hf_radar import fetch_hf_trending_radar
+
         discovered: list[RegisteredModel] = []
         by_gateway: dict[str, int] = {}
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -171,5 +187,14 @@ class ModelDiscoveryEngine:
                 if items:
                     discovered.extend(items)
                     by_gateway[spec.id] = len(items)
-        saved = await self._registry.upsert_many(discovered) if self._registry else len(discovered)
+        radar = await fetch_hf_trending_radar([m.model_id for m in discovered], limit=12)
+        hf_routes = {r.lower() for item in radar for r in item.get("zero_cost_routes", [])}
+        enriched: list[RegisteredModel] = []
+        for m in discovered:
+            low = m.model_id.lower()
+            is_hf = low in hf_routes or any(fam in low for fam in _HF_TOP_FAMILIES)
+            if is_hf and "hf_top" not in m.capabilities:
+                m = replace(m, capabilities=(*m.capabilities, "hf_top"), priority=m.priority + 15)
+            enriched.append(m)
+        saved = await self._registry.upsert_many(enriched) if self._registry else len(enriched)
         return {"discovered_total": saved, "by_gateway": by_gateway}

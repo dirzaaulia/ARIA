@@ -81,7 +81,10 @@ export interface AgentFleetResponse {
     protected_branches: string[];
     local_db_enforced: boolean;
   };
+  routing_policy?: RoutingPolicy;
 }
+
+export type RoutingPolicy = "hybrid_adaptive" | "smart_rank" | "round_robin" | "lowest_latency";
 
 export interface AcpProfileItem {
   id: string;

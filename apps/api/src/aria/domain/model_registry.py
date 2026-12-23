@@ -25,6 +25,13 @@ class ModelTrustTier(StrEnum):
     UNTRUSTED_STEALTH = "untrusted_stealth"
 
 
+class RoutingPolicy(StrEnum):
+    HYBRID_ADAPTIVE = "hybrid_adaptive"
+    SMART_RANK = "smart_rank"
+    ROUND_ROBIN = "round_robin"
+    LOWEST_LATENCY = "lowest_latency"
+
+
 class WorkloadCategory(StrEnum):
     CODING = "coding"
     ARCHITECTURE = "architecture"

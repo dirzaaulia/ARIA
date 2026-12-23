@@ -6,7 +6,7 @@ import type {
   NativePickResponse,
   ScheduledMissionItem,
 } from "./opsTypes";
-import type { RegisteredModelItem } from "./types";
+import type { RegisteredModelItem, RoutingPolicy } from "./types";
 
 export const ariaOpsApi = {
   toggleModel: (registryId: string, enabled: boolean) =>
@@ -59,4 +59,13 @@ export const ariaOpsApi = {
       body: JSON.stringify({ token }),
     }),
   getHfRadar: () => req<HfRadarItem[]>("/api/agents/fleet/hf-radar"),
+  qualifyBatch: () =>
+    req<{ discovered: number; probed: number; promoted_active: number }>("/api/agents/fleet/qualify-batch", {
+      method: "POST",
+    }),
+  setRoutingPolicy: (policy: RoutingPolicy) =>
+    req<{ routing_policy: RoutingPolicy }>("/api/agents/fleet/routing-policy", {
+      method: "POST",
+      body: JSON.stringify({ policy }),
+    }),
 };
